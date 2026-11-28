@@ -9095,3 +9095,10 @@ html[data-board-compact] .column-compact {
 .weekly-task-id:hover { text-decoration: underline; }
 .weekly-task-comment-btn { margin-left: 4px; padding: 0 3px; border: 0; background: transparent; cursor: pointer; font-size: 0.85em; opacity: 0.55; user-select: none; -webkit-user-select: none; }
 .weekly-task-comment-btn:hover { opacity: 1; }
+/* BT-488: 週報から外すボタンと、左ペインの「外したタスク」一覧 */
+.weekly-task-exclude-btn { margin-left: 2px; padding: 0 3px; border: 0; background: transparent; cursor: pointer; font-size: 0.85em; opacity: 0.55; user-select: none; -webkit-user-select: none; }
+.weekly-task-exclude-btn:hover { opacity: 1; }
+#weekly-excluded-section[hidden] { display: none; }
+.weekly-excluded-item .weekly-small-btn { flex-shrink: 0; white-space: nowrap; }
+.weekly-excluded-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 0.78rem; }
+.weekly-excluded-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

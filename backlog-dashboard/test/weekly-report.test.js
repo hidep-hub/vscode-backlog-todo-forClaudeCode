@@ -1005,3 +1005,70 @@ test('BT-479 触った履歴(E): 子を触るとEPICの1行に集約され、件
   assert.equal(data.workspaces[0].statusCounts.counts.do, 1);
   cleanup(ctx);
 });
+
+// --- BT-488: 週報から外すタスク(excludeTaskIds) ---
+const EX_PERIOD = { ...PERIOD, statuses: ['done', 'do', 'todo', 'ready'] };
+
+function exSetup(ctx) {
+  const solo = addTask(ctx.db, { title: '単発A', status: 'do', dueDate: '2026-10-14' });
+  const other = addTask(ctx.db, { title: '単発B', status: 'do', dueDate: '2026-10-14' });
+  const epic = addTask(ctx.db, { title: '親EPIC', status: 'todo' });
+  const c1 = addTask(ctx.db, { title: '子1', status: 'do', parentId: epic.id, dueDate: '2026-10-14' });
+  const c2 = addTask(ctx.db, { title: '子2', status: 'do', parentId: epic.id, dueDate: '2026-10-15' });
+  return { solo, other, epic, c1, c2 };
+}
+
+test('BT-488 excludeTaskIds: 単発のIDを指定するとそのタスクだけ外れる。未指定なら外れない', () => {
+  const ctx = createTestDb();
+  const t = exSetup(ctx);
+  const all = wr.collectWeeklyReport(ctx.db, CONFIG, EX_PERIOD);
+  assert.equal(itemsOf(all.workspaces[0]).length, 3);
+  const data = wr.collectWeeklyReport(ctx.db, CONFIG, { ...EX_PERIOD, excludeTaskIds: new Set([t.solo.displayId]) });
+  assert.deepEqual(itemsOf(data.workspaces[0]).map(i => i.id).sort(), [t.other.displayId, t.epic.displayId].sort());
+  cleanup(ctx);
+});
+
+test('BT-488 excludeTaskIds: EPICのIDを指定すると配下のヒットした子をまとめて外し、行ごと消える', () => {
+  const ctx = createTestDb();
+  const t = exSetup(ctx);
+  const data = wr.collectWeeklyReport(ctx.db, CONFIG, { ...EX_PERIOD, excludeTaskIds: new Set([t.epic.displayId]) });
+  assert.deepEqual(itemsOf(data.workspaces[0]).map(i => i.id).sort(), [t.solo.displayId, t.other.displayId].sort());
+  cleanup(ctx);
+});
+
+test('BT-488 excludeTaskIds: 子のIDを指定するとその子だけ外れ、残りの子でEPIC行は残る。全部外すとEPICも消える', () => {
+  const ctx = createTestDb();
+  const t = exSetup(ctx);
+  const one = wr.collectWeeklyReport(ctx.db, CONFIG, { ...EX_PERIOD, excludeTaskIds: new Set([t.c1.displayId]) });
+  const epicItem = itemsOf(one.workspaces[0]).find(i => i.id === t.epic.displayId);
+  assert.deepEqual(epicItem.childLeaves.map(c => c.id), [t.c2.displayId]);
+  const both = wr.collectWeeklyReport(ctx.db, CONFIG, { ...EX_PERIOD, excludeTaskIds: new Set([t.c1.displayId, t.c2.displayId]) });
+  assert.equal(itemsOf(both.workspaces[0]).some(i => i.id === t.epic.displayId), false);
+  cleanup(ctx);
+});
+
+test('BT-488 excludeTaskIds: 件数バッジとbuildWeeklyCountsも外した後の数になる。存在しないIDは無視される', () => {
+  const ctx = createTestDb();
+  const t = exSetup(ctx);
+  const opts = { ...EX_PERIOD, excludeTaskIds: new Set([t.solo.displayId, 'ZZ-999']) };
+  const data = wr.collectWeeklyReport(ctx.db, CONFIG, opts);
+  assert.equal(data.workspaces[0].statusCounts.counts.do, 3); // 単発B+子1+子2(子は個別に数える)
+  const counts = wr.buildWeeklyCounts(ctx.db, CONFIG, { from: EX_PERIOD.from, to: EX_PERIOD.to, workspaces: ['alpha'], statuses: ['done', 'do'], excludeTaskIds: [t.solo.displayId, 'ZZ-999'] });
+  assert.equal(counts.workspaces[0].counts.do, 3);
+  const none = wr.buildWeeklyCounts(ctx.db, CONFIG, { from: EX_PERIOD.from, to: EX_PERIOD.to, workspaces: ['alpha'], statuses: ['done', 'do'] });
+  assert.equal(none.workspaces[0].counts.do, 4);
+  cleanup(ctx);
+});
+
+test('BT-488 parseReportOptions: excludeTaskIdsは「XX-001」形式の文字列配列のみ。不正は400相当のerror', () => {
+  const ctx = createTestDb();
+  const base = { from: '2026-10-12', to: '2026-10-18' };
+  const ok = wr.parseReportOptions({ ...base, excludeTaskIds: ['AL-001', 'BE-12'] }, CONFIG, ctx.db);
+  assert.deepEqual([...ok.excludeTaskIds], ['AL-001', 'BE-12']);
+  assert.equal(wr.parseReportOptions(base, CONFIG, ctx.db).excludeTaskIds, null);
+  for (const bad of ['AL-001', [1], ['al-001'], ['AL-001; DROP'], ['']]) {
+    assert.equal(wr.parseReportOptions({ ...base, excludeTaskIds: bad }, CONFIG, ctx.db).error, 'invalid_exclude_task_ids', JSON.stringify(bad));
+  }
+  assert.equal(wr.parseReportOptions({ ...base, excludeTaskIds: Array(501).fill('AL-001') }, CONFIG, ctx.db).error, 'invalid_exclude_task_ids');
+  cleanup(ctx);
+});

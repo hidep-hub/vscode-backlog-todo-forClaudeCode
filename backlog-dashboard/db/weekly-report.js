@@ -45,6 +45,8 @@ const TOUCH_EVENT_TYPES = [
   'created', 'pinned', 'unpinned', 'running_started', 'running_stopped', 'assigned', 'due_date_changed',
   'tag_added', 'tag_removed', 'category_changed', 'completed_at_changed', 'external_link_added', 'external_link_removed',
 ];
+const TASK_ID_RE = /^[A-Z][A-Z0-9]*-\d+$/;
+const EXCLUDE_TASK_IDS_MAX = 500;
 const DEFAULT_COLUMNS = ['id', 'title', 'kind', 'status', 'updatedAt', 'dueDate'];
 
 const DEFAULT_TEMPLATE = `# 週報 {{period}}
@@ -205,7 +207,7 @@ function countByKind(items) {
  *  candidates: EPIC自身(子を持つ親)を除いた、単発+子のみの行。EPIC行の採否はcollectWeeklyReport側で
  *  「ヒットした子が1件以上あるか」から決めるため、ここではEPIC自身のpickIncluded判定は行わない(BM-121)。
  */
-function analyzeWorkspace(db, project, from, to) {
+function analyzeWorkspace(db, project, from, to, excludeTaskIds = null) {
   const rows = db.prepare('SELECT * FROM tasks WHERE workspace = ? AND deleted_at IS NULL ORDER BY sort_order').all(project.file);
   const byId = new Map(rows.map(r => [r.id, r]));
   const childIds = new Set();
@@ -235,7 +237,17 @@ function analyzeWorkspace(db, project, from, to) {
       movedTo.get(e.task_id).add(e.new_value);
     }
   }
-  const candidates = rows.filter(r => !childIds.has(r.id)); // EPIC自身は対象にしない
+  // BT-488: 週報から外すタスク。EPICの表示IDなら、配下の子(ヒット候補)をまとめて外す
+  const excluded = new Set();
+  if (excludeTaskIds && excludeTaskIds.size) {
+    for (const r of rows) {
+      if (excludeTaskIds.has(r.display_id)) {
+        excluded.add(r.id);
+        if (childIds.has(r.id)) for (const c of rows) if (c.parent_id === r.id) excluded.add(c.id);
+      }
+    }
+  }
+  const candidates = rows.filter(r => !childIds.has(r.id) && !excluded.has(r.id)); // EPIC自身は対象にしない
   return { rows, byId, lastChange, movedTo, touched, candidates };
 }
 
@@ -424,7 +436,7 @@ function pickEpicComment(epicComment, leaves) {
  *   groupByCategory(ワークスペース軸の2段目のカテゴリ章)はワークスペース軸でのみ有効。
  * @returns {{from, to, today, groupBy, statuses, workspaces: Array, categories?: Array}}
  */
-function collectWeeklyReport(db, config, { from, to, workspaces, statuses, today = todayJst(), groupBy = 'workspace', groupByCategory = false, categories }) {
+function collectWeeklyReport(db, config, { from, to, workspaces, statuses, today = todayJst(), groupBy = 'workspace', groupByCategory = false, categories, excludeTaskIds }) {
   const selected = new Set(statuses);
   const categoryFilter = Array.isArray(categories) ? new Set(categories) : null; // ''はカテゴリなし
   const masterOrder = categoriesRepo.listCategories(db).map(c => c.name);
@@ -435,7 +447,7 @@ function collectWeeklyReport(db, config, { from, to, workspaces, statuses, today
   const analyses = []; // カテゴリ軸でカテゴリ単位の件数を数えるために保持する
   const allItems = [];
   for (const project of projects) {
-    const analysis = analyzeWorkspace(db, project, from, to);
+    const analysis = analyzeWorkspace(db, project, from, to, excludeTaskIds);
     const { byId, lastChange } = analysis;
     const includedRows = pickIncluded(analysis, selected, from, to); // 単発+子のみ(EPIC自身は含まない)
 
@@ -540,7 +552,7 @@ function buildWeeklyCounts(db, config, input) {
   const opts = parseReportOptions(input, config, db);
   if (opts.error) return opts;
   const workspaces = (config.projects || []).filter(p => opts.workspaces.includes(p.file)).map(project => {
-    const analysis = analyzeWorkspace(db, project, opts.from, opts.to);
+    const analysis = analyzeWorkspace(db, project, opts.from, opts.to, opts.excludeTaskIds);
     // カテゴリ別の件数(BT-442): 選択ステータスで出力対象になるタスクを数える。''はカテゴリなし
     // BM-121: 子タスクは親(EPIC)のカテゴリとして数える(週報本体のカテゴリ集約と一致させる)
     const categories = {};
@@ -746,7 +758,16 @@ function parseReportOptions(input, config, db) {
     if (input.categories.some(c => typeof c !== 'string')) return { error: 'invalid_category', message: 'categoriesは文字列の配列で指定してください' };
     categories = input.categories.map(c => (c === NO_CATEGORY_TOKEN ? '' : c));
   }
-  return { from, to, workspaces, statuses, groupBy, groupByCategory, showCounts, categories };
+  // excludeTaskIds(BT-488): 週報から外すタスクの表示ID。未指定=外さない。EPICのIDは配下の子をまとめて外す
+  let excludeTaskIds = null;
+  if (input.excludeTaskIds !== undefined && input.excludeTaskIds !== null) {
+    const ex = input.excludeTaskIds;
+    if (!Array.isArray(ex) || ex.length > EXCLUDE_TASK_IDS_MAX || ex.some(id => typeof id !== 'string' || !TASK_ID_RE.test(id))) {
+      return { error: 'invalid_exclude_task_ids', message: `excludeTaskIdsは「XX-001」形式のIDの配列(最大${EXCLUDE_TASK_IDS_MAX}件)で指定してください` };
+    }
+    excludeTaskIds = new Set(ex);
+  }
+  return { from, to, workspaces, statuses, groupBy, groupByCategory, showCounts, categories, excludeTaskIds };
 }
 
 function buildWeeklyReport(db, config, input, { template, columns }) {
