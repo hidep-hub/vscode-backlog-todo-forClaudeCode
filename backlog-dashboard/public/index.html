@@ -69,6 +69,7 @@
           <button class="card-size-btn" data-size="m" aria-label="文字サイズ 中" title="M">A</button>
           <button class="card-size-btn" data-size="l" aria-label="文字サイズ 大" title="L">A</button>
         </div>
+        <button type="button" class="card-comment-toggle-btn active" id="card-comment-toggle-btn" aria-pressed="true" aria-label="カードのコメント表示" title="カードのコメント表示 ON/OFF"><span class="material-icon icon-chat-bubble" aria-hidden="true"></span></button>
         </div>
       </div>
     </div>
@@ -226,6 +227,15 @@
               <option value="s">小 (S)</option>
               <option value="m">中 (M)</option>
               <option value="l">大 (L)</option>
+            </select>
+          </div>
+          <!-- BT-477: カードに出すコメントの行数(ON/OFFはヘッダの吹き出しボタン) -->
+          <div class="settings-group">
+            <label for="settings-card-comment-lines">カードのコメント表示行数</label>
+            <select id="settings-card-comment-lines">
+              <option value="1">1行</option>
+              <option value="2">2行</option>
+              <option value="3">3行</option>
             </select>
           </div>
           <div class="settings-group">

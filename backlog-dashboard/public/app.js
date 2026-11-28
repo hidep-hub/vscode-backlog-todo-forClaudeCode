@@ -398,6 +398,37 @@ document.querySelectorAll('#card-size-group .card-size-btn').forEach(btn => {
   });
 });
 
+// --- カードのコメント表示: 行数(1〜3)とON/OFF (BT-477, localStorageに保存。<html>のdata属性とCSS変数だけで切り替える) ---
+const CARD_COMMENT_LINES = [1, 2, 3];
+
+function applyCardComment(lines, visible) {
+  const n = CARD_COMMENT_LINES.includes(Number(lines)) ? Number(lines) : 2;
+  const on = visible !== false;
+  const root = document.documentElement;
+  root.style.setProperty('--card-comment-lines', String(n));
+  root.setAttribute('data-card-comment', on ? 'on' : 'off');
+  const btn = document.getElementById('card-comment-toggle-btn');
+  if (btn) {
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+  const select = document.getElementById('settings-card-comment-lines');
+  if (select) select.value = String(n);
+}
+
+function applyCardCommentFromSettings() {
+  const settings = loadSettings();
+  applyCardComment(settings.cardCommentLines, settings.cardCommentVisible);
+}
+
+applyCardCommentFromSettings();
+document.getElementById('card-comment-toggle-btn')?.addEventListener('click', () => {
+  const settings = loadSettings();
+  settings.cardCommentVisible = settings.cardCommentVisible === false;
+  saveSettings(settings);
+  applyCardCommentFromSettings();
+});
+
 function normalizedSettings() {
   const settings = loadSettings();
   if (!['dark', 'light', 'system'].includes(settings.theme)) settings.theme = 'system';
@@ -3458,6 +3489,7 @@ function populateGlobalSettings() {
   // ヘッダ/詳細画面の直接操作で変わった現在値を、全体設定を開くたびに表示する。
   settingsCardSizeEl.value = document.documentElement.getAttribute('data-card-size') || 'l';
   settingsDescriptionZoomEl.value = String(getDescriptionZoom());
+  applyCardCommentFromSettings();
 }
 
 // BT-464: 全体設定からも、既存のヘッダ文字サイズ操作と同じ保存値を変更できる。
@@ -3466,6 +3498,14 @@ settingsCardSizeEl.addEventListener('change', () => {
   settings.cardSize = settingsCardSizeEl.value;
   saveSettings(settings);
   applyCardSize(settings.cardSize);
+});
+
+// BT-477: カードのコメント表示行数。ヘッダのON/OFFとは独立に保持する(OFFでも行数は覚えておく)。
+document.getElementById('settings-card-comment-lines')?.addEventListener('change', event => {
+  const settings = loadSettings();
+  settings.cardCommentLines = Number(event.target.value);
+  saveSettings(settings);
+  applyCardCommentFromSettings();
 });
 
 // BT-464: 詳細のMarkdown表示倍率は、既存の＋/−・Ctrl+ホイールと同じ値を使う。

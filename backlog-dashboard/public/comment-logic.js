@@ -48,7 +48,12 @@
     return p ? `${p.y}-${pad2(p.m)}-${pad2(p.d)} ${pad2(p.hh)}:${pad2(p.mm)}` : '';
   }
 
-  /** 本文の先頭の空でない行。カードには1行だけ出す。 */
+  /** 全行を空白1つでつないだ1本の文字列にする(カードの2行表示用。空行・前後の空白は除く)。 */
+  function joinLines(body) {
+    return String(body == null ? '' : body).split('\n').map(line => line.trim()).filter(line => line !== '').join(' ');
+  }
+
+  /** 本文の先頭の空でない行。 */
   function firstLine(body) {
     const lines = String(body == null ? '' : body).split('\n').map(line => line.trim());
     return lines.find(line => line !== '') || '';
@@ -68,12 +73,12 @@
   }
 
   /**
-   * カードに出す1行コメント。latest(最新1件)が無ければ空文字(コメントなしのカードは高さを変えない)。
-   * 長い分はCSSの省略記号で切る。ツールチップには日時・投稿者・最新コメントの本文(先頭120文字)を出す。
+   * カードに出す最新コメント(最大2行)。latest(最新1件)が無ければ空文字(コメントなしのカードは高さを変えない)。
+   * 本文は全行を空白でつなぎ、2行に収まらない分はCSS(line-clamp)の省略記号で切る。ツールチップには日時・投稿者・最新コメントの本文(先頭120文字)を出す。
    */
   function buildCardCommentHtml(latest, now = new Date()) {
     if (!latest || typeof latest.body !== 'string') return '';
-    const text = firstLine(latest.body);
+    const text = joinLines(latest.body);
     if (!text) return '';
     const tip = `${formatCommentDateTime(latest.createdAt)} ${latest.createdBy || ''}\n${latest.body}`.trim();
     return `<div class="card-comment" title="${escapeText(tip)}">`
@@ -143,8 +148,8 @@
   }
 
   return {
-    MAX_LENGTH, escapeText, formatCommentDate, formatCommentDateTime, firstLine,
-    commentAgentMeta, buildCommentAuthorHtml, buildCardCommentHtml, resolveComments, buildCommentItemHtml, buildCommentListInnerHtml,
+    MAX_LENGTH, escapeText, formatCommentDate, formatCommentDateTime,
+    firstLine, joinLines, commentAgentMeta, buildCommentAuthorHtml, buildCardCommentHtml, resolveComments, buildCommentItemHtml, buildCommentListInnerHtml,
     hasDraftText, buildCommentSectionHtml,
   };
 });
