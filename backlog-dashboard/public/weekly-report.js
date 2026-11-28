@@ -60,6 +60,13 @@ function getOrCreateWeeklyPane(container) {
         </div>
         <div class="weekly-hint" id="weekly-range-label"></div>
       </section>
+      <section class="weekly-section" id="weekly-excluded-section" hidden>
+        <h4><span>外したタスク <span id="weekly-excluded-count"></span></span>
+          <span class="weekly-format-actions"><button type="button" class="weekly-small-btn" id="weekly-excluded-restore-all">すべて戻す</button></span>
+        </h4>
+        <div class="weekly-excluded-list" id="weekly-excluded-list"></div>
+        <div class="weekly-hint">この期間の週報から外したタスクです（このブラウザだけの設定で、期間ごとに覚えます）。</div>
+      </section>
       <section class="weekly-section">
         <h4>グルーピング</h4>
         <div class="weekly-radio-row" id="weekly-group-by">
@@ -160,6 +167,11 @@ function getOrCreateWeeklyPane(container) {
     weeklyPaneEl.classList.add('weekly-edited'); // コピー/ダウンロードを目立たせる
     renderWeeklyPreviewHtml(weeklyLastMarkdown);
   });
+  $('#weekly-excluded-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-restore]');
+    if (b) restoreWeeklyTasks(b.dataset.restore);
+  });
+  $('#weekly-excluded-restore-all').addEventListener('click', () => restoreWeeklyTasks(null));
   $('#weekly-regenerate').addEventListener('click', () => {
     weeklyManualEdit = false;
     weeklyPaneEl.classList.remove('weekly-edited');
@@ -355,6 +367,7 @@ function setWeeklyStatus(text, isError = false) {
 }
 
 async function refreshWeeklyPreview() {
+  syncWeeklyExcluded();
   if (weeklyManualEdit) return; // 手編集を守る。再生成ボタンで明示的に戻す
   const sel = weeklySelection();
   const seq = ++weeklyPreviewSeq;
@@ -370,6 +383,7 @@ async function refreshWeeklyPreview() {
       body: JSON.stringify({
         ...weeklyPeriodParams(sel), workspaces: sel.workspaces, statuses: sel.statuses, columns: sel.columns, template: sel.template,
         groupBy: sel.groupBy, groupByCategory: sel.groupByCategory, showCounts: sel.showCounts, ...(sel.categories ? { categories: sel.categories } : {}),
+        ...(weeklyExcluded.length ? { excludeTaskIds: weeklyExcluded.map(x => x.id) } : {}),
       }),
     });
     const data = await res.json();
@@ -399,7 +413,7 @@ function renderWeeklyPreviewHtml(markdown) {
 // 画面を選択してコピーした場合に備え、リンク(<a>)にはせず、ボタンは user-select:none にする。
 const WEEKLY_TASK_ID_RE = /^[A-Z][A-Z0-9]*-\d+$/;
 
-function makeWeeklyTaskIdNodes(id) {
+function makeWeeklyTaskIdNodes(id, title = '') {
   const frag = document.createDocumentFragment();
   const span = document.createElement('span');
   span.className = 'weekly-task-id';
@@ -412,8 +426,99 @@ function makeWeeklyTaskIdNodes(id) {
   btn.dataset.taskId = id;
   btn.title = 'コメントを追加する';
   btn.textContent = '💬';
-  frag.append(span, btn);
+  const ex = document.createElement('button');
+  ex.type = 'button';
+  ex.className = 'weekly-task-exclude-btn';
+  ex.dataset.taskId = id;
+  ex.dataset.taskTitle = title;
+  ex.title = 'この週報から外す';
+  ex.textContent = '🚫';
+  frag.append(span, btn, ex);
   return frag;
+}
+
+// 件名セルからタイトルだけを取り出す(EPIC行は「⧉ 」の記号と、下に並ぶ子タスクの一覧を除く)
+function weeklyRowTitle(td) {
+  if (!td) return '';
+  const clone = td.cloneNode(true);
+  clone.querySelectorAll('small').forEach(el => el.remove());
+  return clone.textContent.replace(/^\s*⧉\s*/, '').trim();
+}
+
+// --- 週報から外すタスク(BT-488) ---
+// 外したタスクはこのブラウザだけの設定として、期間ごとに localStorage へ持つ(サーバーには保存しない)。
+// 「今週」「先週」は実際の日付範囲(月曜〜日曜)に直したキーで持つので、週が変わっても前の週の除外は引き継がない。
+const WEEKLY_EXCLUDED_KEY = 'weeklyExcluded';
+const WEEKLY_EXCLUDED_KEEP_PERIODS = 12;
+let weeklyExcluded = []; // 現在の期間で外しているタスク [{id, title}]
+let weeklyExcludedKey = null;
+
+function weeklyPeriodKey(sel) {
+  if (sel.range === 'custom') return sel.from && sel.to ? `${sel.from}_${sel.to}` : null;
+  const { monday, sunday } = weeklyPresetRange(sel.range);
+  return `${weeklyIsoDate(monday)}_${weeklyIsoDate(sunday)}`;
+}
+
+function readWeeklyExcludedStore() {
+  try {
+    const v = JSON.parse(localStorage.getItem(WEEKLY_EXCLUDED_KEY) || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+}
+
+function persistWeeklyExcluded() {
+  if (!weeklyExcludedKey) return;
+  try {
+    const store = readWeeklyExcludedStore();
+    if (weeklyExcluded.length) store[weeklyExcludedKey] = weeklyExcluded; else delete store[weeklyExcludedKey];
+    const keys = Object.keys(store).sort(); // キーは日付なので文字列順=時系列。古い期間は掃除する
+    while (keys.length > WEEKLY_EXCLUDED_KEEP_PERIODS) delete store[keys.shift()];
+    localStorage.setItem(WEEKLY_EXCLUDED_KEY, JSON.stringify(store));
+  } catch { /* localStorageが使えなくても、この画面を開いている間は有効 */ }
+}
+
+// 期間が変わっていたら、その期間の保存を読み直す
+function syncWeeklyExcluded() {
+  if (!weeklyPaneEl) return;
+  const key = weeklyPeriodKey(weeklySelection());
+  if (key === weeklyExcludedKey) return;
+  weeklyExcludedKey = key;
+  const list = key ? readWeeklyExcludedStore()[key] : null;
+  weeklyExcluded = Array.isArray(list)
+    ? list.filter(x => x && typeof x.id === 'string' && WEEKLY_TASK_ID_RE.test(x.id)).map(x => ({ id: x.id, title: typeof x.title === 'string' ? x.title : '' }))
+    : [];
+  renderWeeklyExcluded();
+}
+
+function renderWeeklyExcluded() {
+  const section = weeklyPaneEl.querySelector('#weekly-excluded-section');
+  section.hidden = weeklyExcluded.length === 0;
+  weeklyPaneEl.querySelector('#weekly-excluded-count').textContent = `（${weeklyExcluded.length}件）`;
+  weeklyPaneEl.querySelector('#weekly-excluded-list').innerHTML = weeklyExcluded.map(x => `
+    <div class="weekly-excluded-item">
+      <span class="weekly-excluded-text" title="${escapeHtml(`${x.id} ${x.title}`)}"><b>${escapeHtml(x.id)}</b> ${escapeHtml(x.title)}</span>
+      <button type="button" class="weekly-small-btn" data-restore="${escapeHtml(x.id)}">戻す</button>
+    </div>`).join('');
+}
+
+function onWeeklyExcludedChanged() {
+  persistWeeklyExcluded();
+  renderWeeklyExcluded();
+  refreshWeeklyCounts();
+  if (weeklyManualEdit) { setWeeklyStatus('手編集中のため反映していません(「設定から再生成」で反映できます)', true); return; }
+  refreshWeeklyPreview();
+}
+
+function excludeWeeklyTask(id, title) {
+  syncWeeklyExcluded();
+  if (!weeklyExcludedKey || weeklyExcluded.some(x => x.id === id)) return;
+  weeklyExcluded = [...weeklyExcluded, { id, title }];
+  onWeeklyExcludedChanged();
+}
+
+function restoreWeeklyTasks(id) { // idなしは全部戻す
+  weeklyExcluded = id ? weeklyExcluded.filter(x => x.id !== id) : [];
+  onWeeklyExcludedChanged();
 }
 
 function decorateWeeklyTaskIds(root) {
@@ -422,10 +527,11 @@ function decorateWeeklyTaskIds(root) {
     const heads = [...table.querySelectorAll('thead th')];
     const col = heads.findIndex(th => th.textContent.trim() === 'ID');
     if (col < 0) continue;
+    const titleCol = heads.findIndex(th => th.textContent.trim() === '件名');
     for (const tr of table.querySelectorAll('tbody tr')) {
       const td = tr.children[col];
       const id = td && td.textContent.trim();
-      if (id && WEEKLY_TASK_ID_RE.test(id)) td.replaceChildren(makeWeeklyTaskIdNodes(id));
+      if (id && WEEKLY_TASK_ID_RE.test(id)) td.replaceChildren(makeWeeklyTaskIdNodes(id, weeklyRowTitle(tr.children[titleCol])));
     }
   }
 }
@@ -472,6 +578,8 @@ function watchWeeklyTaskClose() {
 
 function setupWeeklyTaskIdClicks(preview) {
   preview.addEventListener('click', (e) => {
+    const exBtn = e.target.closest('.weekly-task-exclude-btn');
+    if (exBtn) { excludeWeeklyTask(exBtn.dataset.taskId, exBtn.dataset.taskTitle || ''); return; }
     const btn = e.target.closest('.weekly-task-comment-btn');
     if (btn) { openWeeklyTask(btn.dataset.taskId, { comment: true, anchor: btn }); return; }
     const idEl = e.target.closest('.weekly-task-id');
@@ -574,6 +682,7 @@ function renderWeeklyPlaceholders() {
 // 対象ワークスペース横の、期間内ステータス別の件数バッジ(BT-438)。動きがあった数字は太字、0件は薄く。
 let weeklyCountsSeq = 0;
 async function refreshWeeklyCounts() {
+  syncWeeklyExcluded();
   const sel = weeklySelection();
   const seq = ++weeklyCountsSeq;
   const boxes = weeklyPaneEl.querySelectorAll('.weekly-ws-badges');
@@ -581,6 +690,7 @@ async function refreshWeeklyCounts() {
   try {
     const q = new URLSearchParams(weeklyPeriodParams(sel));
     if (sel.statuses.length) q.set('statuses', sel.statuses.join(','));
+    if (weeklyExcluded.length) q.set('excludeTaskIds', weeklyExcluded.map(x => x.id).join(','));
     const res = await fetch(`/api/weekly-report-counts?${q}`);
     const data = await res.json();
     if (seq !== weeklyCountsSeq) return; // 古い応答は捨てる
