@@ -4,6 +4,9 @@
 
 $ErrorActionPreference = 'Stop'
 
+# BT-489: find the server by socket owner, not by the LISTEN state (see server-process.ps1)
+. (Join-Path $PSScriptRoot 'server-process.ps1')
+
 $TaskName = 'BacklogDashboardAutoStart'
 $ServerDir = Split-Path -Parent $PSScriptRoot
 
@@ -47,34 +50,49 @@ function Wait-Until {
     throw $FailureMessage
 }
 
+# Append one line to logs/restart.log (ASCII). Never fails the restart.
+function Write-RestartLog {
+    param([string]$Message)
+
+    Write-Host $Message
+    try {
+        $logDir = Join-Path $ServerDir 'logs'
+        if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+        $timestamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+        Add-Content -LiteralPath (Join-Path $logDir 'restart.log') -Value "[$timestamp] $Message" -Encoding ascii
+    } catch { }
+}
+
 try {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
-    $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
-        Select-Object -First 1
+    $health = Get-Health
+    $owners = @(Get-PortOwnerProcessIds -Port $Port)
 
-    if ($listener) {
-        $health = Get-Health
+    if ($owners.Count -gt 0) {
         if (-not $health -or $health.status -ne 'ok') {
-            throw "Port $Port is in use, but it is not a healthy backlog-dashboard instance. It was not stopped."
+            throw "Port $Port is in use (PID $($owners -join ', ')), but it is not a healthy backlog-dashboard instance. It was not stopped."
         }
 
-        $listenerProcessId = $listener.OwningProcess
-        $processInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $listenerProcessId"
-        $isNodeServer = $processInfo -and $processInfo.Name -ieq 'node.exe' -and
-            $processInfo.CommandLine -match '(^|\s)server\.js(\s|$)'
-        if (-not $isNodeServer) {
-            throw "Port $Port is owned by PID $listenerProcessId, which is not the expected node server.js process. It was not stopped."
+        $serverProcessId = $null
+        foreach ($ownerId in $owners) {
+            if (Test-ServerProcess -ProcessId $ownerId) { $serverProcessId = $ownerId; break }
+        }
+        if (-not $serverProcessId) {
+            throw "Port $Port is owned by PID $($owners -join ', '), which is not the expected node server.js process. It was not stopped."
         }
 
-        Write-Host "Stopping backlog-dashboard (PID $listenerProcessId)..."
-        Stop-Process -Id $listenerProcessId -ErrorAction Stop
-        Wait-Until -Condition { -not (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) } `
-            -FailureMessage "Port $Port did not close within $TimeoutSeconds seconds."
+        Write-RestartLog "Stopping backlog-dashboard (PID $serverProcessId)..."
+        Stop-Process -Id $serverProcessId -ErrorAction Stop
+        Wait-Until -Condition { -not (Get-Process -Id $serverProcessId -ErrorAction SilentlyContinue) } `
+            -FailureMessage "backlog-dashboard (PID $serverProcessId) did not exit within $TimeoutSeconds seconds."
+    } elseif ($health -and $health.status -eq 'ok') {
+        # The server answers but no socket owner was found: starting a second one would fail on the port, so stop here.
+        throw "backlog-dashboard answers on port $Port, but its process could not be found from the socket table. It was not stopped. Stop it manually (node server.js) and run this script again."
     } else {
-        Write-Host "No listener on port $Port. Starting backlog-dashboard..."
+        Write-RestartLog "No server on port $Port. Starting backlog-dashboard..."
     }
 
-    Write-Host "Starting scheduled task $TaskName..."
+    Write-RestartLog "Starting scheduled task $TaskName..."
     Start-ScheduledTask -InputObject $task
     Wait-Until -Condition {
         $currentHealth = Get-Health
@@ -82,8 +100,9 @@ try {
     } -FailureMessage "backlog-dashboard did not become healthy with API version $ExpectedVersion within $TimeoutSeconds seconds."
 
     $finalHealth = Get-Health
-    Write-Host "Restarted backlog-dashboard successfully: API version $($finalHealth.apiVersion)"
+    Write-RestartLog "Restarted backlog-dashboard successfully: API version $($finalHealth.apiVersion)"
 } catch {
+    Write-RestartLog "ERROR: $($_.Exception.Message)"
     Write-Error $_.Exception.Message
     exit 1
 }

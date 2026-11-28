@@ -169,7 +169,7 @@ npm start
 .\backlog-dashboard\scripts\restart-startup-task.ps1
 ```
 
-このスクリプトはポート3333のプロセスとヘルスエンドポイントを確認し、対象の `node server.js` だけを停止します。再起動後は `package.json` と同じAPIバージョンになったことを確認して終了します。
+このスクリプトはポート3333のプロセスとヘルスエンドポイントを確認し、対象の `node server.js` だけを停止します。再起動後は `package.json` と同じAPIバージョンになったことを確認して終了します。ポートを握るプロセスはTCPの待ち受け状態（LISTEN）ではなくソケットの所有者で特定するため、起動から時間が経ってLISTEN行が見えなくなった環境でも停止できます。結果は `backlog-dashboard/logs/restart.log` に1行ずつ残り、画面の再起動で「完了を確認できませんでした」と出た時はここに原因が書かれています。
 
 ## APIと仕様
 
