@@ -7761,12 +7761,25 @@ mark.activity-hit {
   margin-top: 8px;
 }
 
+.detail-category-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.detail-category-none {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
 .detail-tag-derived-label {
   color: var(--text-muted);
   font-size: 0.72rem;
 }
 
 .detail-tag-add-btn,
+.detail-category-change-btn,
 .add-form-tag-btn {
   padding: 1px 10px;
   border: 1px dashed var(--border);
@@ -7778,6 +7791,7 @@ mark.activity-hit {
 }
 
 .detail-tag-add-btn:hover,
+.detail-category-change-btn:hover,
 .add-form-tag-btn:hover {
   color: var(--accent);
   border-color: var(--accent);

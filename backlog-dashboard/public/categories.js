@@ -586,6 +586,24 @@ function openCardCategoryPicker(anchor) {
   });
 }
 
+/** 詳細モーダルのカテゴリ欄の「変更」ボタン(BM-168)。単発・EPIC・子タスクのどれでも使える。 */
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.detail-category-change-btn');
+  if (!btn) return;
+  const taskId = btn.closest('.detail-category-row').dataset.taskId;
+  const item = findItemById(taskId) || findChildItemById(taskId);
+  if (!item) return;
+  openCategoryPicker({
+    anchor: btn,
+    currentKey: categoryLogic.commonCategoryKey([item]),
+    onSelect: async (name) => {
+      const ok = await updateTaskCategoryApi(taskId, name);
+      if (!ok) await showAlert('カテゴリを更新できませんでした');
+      return ok;
+    },
+  });
+});
+
 /** 複数選択バーの一括カテゴリ設定。選択中の全タスクに同じカテゴリを設定する。 */
 function openBulkCategoryPicker(anchor) {
   const items = [...selectedIds].map(id => findItemById(id) || findChildItemById(id)).filter(Boolean);

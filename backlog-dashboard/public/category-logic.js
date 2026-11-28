@@ -136,6 +136,25 @@
     return [...keys][0];
   }
 
+  /**
+   * EPICの子由来カテゴリ(BM-168)。子のカテゴリのうち、親自身のカテゴリと重複しないものを、
+   * 重複を除いて出現順に返す(タグのchildTagsと同じ「総和」の考え方)。カテゴリなしは含めない。
+   * 返す値は表示名(cleanした名前ではなく最初に出た表記)。
+   */
+  function deriveChildCategories(item) {
+    const own = (!item || !item.category || item.category === '-') ? '' : categoryNameKey(item.category);
+    const seen = new Set();
+    const names = [];
+    for (const child of (item && item.children) || []) {
+      if (!child.category || child.category === '-') continue;
+      const key = categoryNameKey(child.category);
+      if (!key || key === own || seen.has(key)) continue;
+      seen.add(key);
+      names.push(child.category);
+    }
+    return names;
+  }
+
   function buildDeleteMessage(category) {
     const used = category.usageCount || 0;
     return used > 0
@@ -194,10 +213,11 @@
    * 背景に薄く混ぜて文字・枠を少し濃くする(カードや行の線より主張しすぎないため)。
    * 色なし(名前なし含む)はニュートラル。small=カード用の小さめ表示。
    */
-  function buildCategoryBadgeHtml(name, color, { small = false } = {}) {
+  function buildCategoryBadgeHtml(name, color, { small = false, dim = false } = {}) {
     const label = name || 'カテゴリなし';
     const hasColor = !!name && /^#[0-9a-f]{6}$/i.test(color || '');
-    const cls = ['tag-chip', 'category-badge', hasColor ? '' : 'tag-chip-plain', small ? 'tag-chip-sm' : ''].filter(Boolean).join(' ');
+    // dim=EPICの子由来カテゴリ(BM-168)。タグの子由来と同じ薄い表示にする
+    const cls = ['tag-chip', 'category-badge', hasColor ? '' : 'tag-chip-plain', small ? 'tag-chip-sm' : '', dim ? 'tag-chip-dim' : ''].filter(Boolean).join(' ');
     const style = hasColor
       ? ` style="background:color-mix(in srgb, ${color} 22%, var(--surface));color:color-mix(in srgb, ${color} 80%, var(--text));border-color:transparent;border-left-color:color-mix(in srgb, ${color} 80%, #000)"`
       : '';
@@ -209,6 +229,6 @@
     buildDeleteMessage, buildMergeMessage, describeCategoryError, escapeText,
     buildCategoryChipHtml, buildCategoryBadgeHtml, CATEGORY_COLOR_PALETTE, buildSwatchesHtml,
     matchesCategoryFilter, matchesCategoryFilterForBoardItem, buildCategoryFilterOptions,
-    parseCategoryFilter, describeCategoryFilter, commonCategoryKey,
+    parseCategoryFilter, describeCategoryFilter, commonCategoryKey, deriveChildCategories,
   };
 });
