@@ -2136,6 +2136,32 @@ function serveStatic(req, res) {
     return;
   }
 
+  // API: POST /api/append-task-description {taskId, text, timestamp?, actor?} (BT-487, API 2.33.0)
+  // 説明欄の末尾へ原子的に追記する。update-taskのdescription(全文置換)と違い、GET→連結→POSTが不要で
+  // 並行する更新とも競合しない。履歴には残さず、updated_at/updated_byだけ更新する。
+  if (req.url === '/api/append-task-description' && req.method === 'POST') {
+    readRequestBody(req).then(body => {
+      const { taskId, text, timestamp, actor } = body || {};
+      const send = (status, payload) => {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(payload));
+      };
+      if (!taskId) { send(400, { error: 'invalid_request', message: 'taskId is required' }); return; }
+      try {
+        const result = tasksRepo.appendDescription(getDb(BACKLOG_DIR), taskId, text, { timestamp, actor });
+        send(200, { ok: true, ...result });
+        broadcast(buildBoard());
+      } catch (e) {
+        const status = e.code === 'not_found' ? 404 : (e.code === 'invalid_text' || e.code === 'invalid_timestamp') ? 400 : 500;
+        send(status, { error: e.code || 'internal_error', message: e.message });
+      }
+    }).catch(() => {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+    });
+    return;
+  }
+
   // API: POST /api/update-task (BT-190: DB版。isChildパラメータは廃止(BT-187)。
   // title/descriptionに加えcategory/assignee/startDate/dueDateも同じエンドポイントで
   // 更新できるよう統合した(BT-187決定)。渡されたフィールドのみ更新する。

@@ -362,6 +362,60 @@ function updateFields(db, displayId, fields) {
   return getByDisplayId(db, displayId);
 }
 
+// 説明欄への1回の追記の上限文字数(BT-487)
+const APPEND_DESCRIPTION_MAX_LENGTH = 10000;
+
+function appendError(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+/**
+ * JST(UTC+9)の「YYYY-MM-DD HH:MM」を返す(BT-487: 追記の区切り行用。夏時間の無い固定オフセット)。
+ */
+function formatJstMinute(date) {
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+/**
+ * 説明欄の末尾へ追記する(BT-487)。update-taskのdescriptionは全文置換のため、GET→連結→POSTの間に
+ * 別の更新が入ると消える。ここでは読み取りと書き込みを1トランザクションで行い、原子的に追記する。
+ * - 説明欄が空なら本文だけを入れ、空でなければ空行1つを挟んで末尾に足す。
+ * - timestamp(既定true)なら、追記の先頭に「----YYYY-MM-DD HH:MM ADD----」(JST)の区切り行を入れる。
+ * - 履歴(task_events)には記録しない(何度も追記するとノイズになるため)。updated_at/updated_byだけ更新する。
+ * @returns {{taskId: string, descriptionLength: number}}
+ * @throws code: not_found / invalid_text / invalid_timestamp
+ */
+function appendDescription(db, displayId, text, { timestamp, actor, now = new Date() } = {}) {
+  if (timestamp !== undefined && typeof timestamp !== 'boolean') {
+    throw appendError('invalid_timestamp', 'timestamp must be a boolean');
+  }
+  if (typeof text !== 'string') throw appendError('invalid_text', 'text must be a string');
+  const body = text.replace(/\r\n?/g, '\n').trim();
+  if (!body) throw appendError('invalid_text', 'text must not be empty');
+  if (body.length > APPEND_DESCRIPTION_MAX_LENGTH) {
+    throw appendError('invalid_text', `text must be ${APPEND_DESCRIPTION_MAX_LENGTH} characters or fewer`);
+  }
+  const block = timestamp === false ? body : `----${formatJstMinute(now)} ADD----\n${body}`;
+  const actionActor = normalizeActor(actor);
+
+  db.exec('BEGIN');
+  try {
+    const existing = getByDisplayId(db, displayId);
+    if (!existing) throw appendError('not_found', `Task not found: ${displayId}`);
+    const current = (existing.description || '').replace(/\s+$/, '');
+    const next = current ? `${current}\n\n${block}` : block;
+    db.prepare('UPDATE tasks SET description = ?, updated_at = ?, updated_by = ? WHERE display_id = ?')
+      .run(next, now.toISOString(), actionActor, displayId);
+    db.exec('COMMIT');
+    return { taskId: displayId, descriptionLength: next.length };
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
 /**
  * 期日の変更履歴を古い順で返す(BT-336)。taskIdsは内部ID(tasks.id)の配列。
  * @returns {Object<number, Array<{from: string|null, to: string|null, at: string, actor: string}>>}
@@ -706,7 +760,7 @@ function searchByBody(db, query, { limit = 50, workspace = null } = {}) {
 module.exports = {
   getByDisplayId, getById, countChildren, listByWorkspace, listAll, listAllForBoard, listByWorkspaceForBoard,
   allocateSeq, create, updateStatus,
-  setPin, setRunning, isPinned, isRunning, updateFields, updateCommitHash, setArtifacts, softDelete,
+  setPin, setRunning, isPinned, isRunning, updateFields, appendDescription, updateCommitHash, setArtifacts, softDelete,
   attachToParent, detachFromParent, reorder, moveWorkspace, getEffectiveStatus,
   setGithubLink, clearGithubLink, formatExternalLinkValue, getChildren, listByGithubIssueNumber, planGithubCompletionSync, listGithubLinkedNumbers, insertEvent, normalizeActor,
   listDueDateHistory, searchByTitleIdAssignee, searchByBody, escapeLikePattern,
