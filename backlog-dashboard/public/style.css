@@ -2221,6 +2221,23 @@ body {
 .card-size-btn:hover { color: var(--text); }
 .card-size-btn.active { background: var(--accent); color: #fff; }
 
+/* カードのコメント表示ON/OFF (BT-477)。文字サイズ切替と同じ見た目で隣に置く */
+.card-comment-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text-muted);
+  padding: 2px 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.card-comment-toggle-btn .material-icon { width: 1em; height: 1em; }
+.card-comment-toggle-btn:hover { color: var(--text); }
+.card-comment-toggle-btn.active { background: var(--accent); color: #fff; }
+
 /* --- 完了カラム「他N件」まとめカード --- */
 .card-summary {
   display: flex;
@@ -8266,15 +8283,16 @@ body.weekly-resizing { user-select: none; cursor: col-resize; }
 .weekly-source-note { padding: 5px 16px; background: var(--card); color: var(--text-muted); font-size: 0.76rem; flex-shrink: 0; }
 .weekly-source-note[hidden] { display: none; }
 
-/* --- Card: 最新コメントの1行表示 (BM-136) ---
+/* --- Card: 最新コメントの2行表示 (BM-136, BT-477で1行から2行へ) ---
    コメントなしのカードには出さない。文字サイズはタグと同じ変数(--fs-tag)に連動させ、カードサイズ設定(S/M/L)に従う */
 .card-comment {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 5px;
   margin-top: 6px;
   min-width: 0;
   font-size: var(--fs-tag, 0.65rem);
+  line-height: 1.35;
   color: var(--text-muted);
 }
 
@@ -8284,8 +8302,10 @@ body.weekly-resizing { user-select: none; cursor: col-resize; }
 }
 
 .card-comment .material-icon {
+  flex: 0 0 auto;
   width: 1.05em;
   height: 1.05em;
+  margin-top: 0.15em;
   opacity: 0.8;
 }
 
@@ -8296,9 +8316,17 @@ body.weekly-resizing { user-select: none; cursor: col-resize; }
 
 .card-comment-text {
   min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--card-comment-lines, 2);
+  line-clamp: var(--card-comment-lines, 2);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+/* ヘッダのトグルでOFFの時は、通常カード・DONE列・子カードの最新コメントをすべて隠す (BT-477) */
+:root[data-card-comment="off"] .card-comment {
+  display: none;
 }
 
 /* --- コメント欄 (BM-136): 詳細モーダルの右カラムと右クリックTIPで共通 --- */

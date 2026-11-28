@@ -28,6 +28,12 @@ test('formatCommentDateTime: JSTの "YYYY-MM-DD HH:mm"', () => {
   assert.equal(logic.formatCommentDateTime(''), '');
 });
 
+test('joinLines: 空行を除いて全行を空白でつなぐ', () => {
+  assert.equal(logic.joinLines('1行目\n\n  2行目  \n3行目'), '1行目 2行目 3行目');
+  assert.equal(logic.joinLines('   '), '');
+  assert.equal(logic.joinLines(null), '');
+});
+
 test('firstLine: 先頭の空でない行を返す', () => {
   assert.equal(logic.firstLine('1行目\n2行目'), '1行目');
   assert.equal(logic.firstLine('\n\n  本文  \n次'), '本文');
@@ -35,20 +41,20 @@ test('firstLine: 先頭の空でない行を返す', () => {
   assert.equal(logic.firstLine(null), '');
 });
 
-test('buildCardCommentHtml: コメントなしは空、あれば アイコン+日付+本文1行、HTMLはエスケープする', () => {
+test('buildCardCommentHtml: コメントなしは空、あれば アイコン+日付+本文(全行をつないで最大2行表示)、HTMLはエスケープする', () => {
   assert.equal(logic.buildCardCommentHtml(null, NOW), '');
   assert.equal(logic.buildCardCommentHtml({ body: '   ', createdAt: '2026-10-22T01:00:00.000Z' }, NOW), '');
 
   const html = logic.buildCardCommentHtml({
-    id: 1, body: '検証機で再現\n2行目は出さない <b>x</b>', createdAt: '2026-10-22T01:00:00.000Z', createdBy: 'kiro',
+    id: 1, body: '検証機で再現\n2行目も出す <b>x</b>', createdAt: '2026-10-22T01:00:00.000Z', createdBy: 'kiro',
   }, NOW);
   assert.match(html, /^<div class="card-comment"/);
   assert.match(html, /icon-chat-bubble/);
   assert.match(html, /<span class="card-comment-date">10\/22<\/span>/);
-  assert.match(html, /<span class="card-comment-text">検証機で再現<\/span>/);
+  assert.match(html, /<span class="card-comment-text">検証機で再現 2行目も出す &lt;b&gt;x&lt;\/b&gt;<\/span>/);
   assert.ok(!html.includes('<b>'), '本文のHTMLは実行させない');
   // ツールチップには日時・投稿者・本文全体(2行目以降も)を出す
-  assert.ok(html.includes('title="2026-10-22 10:00 kiro\n検証機で再現\n2行目は出さない &lt;b&gt;x&lt;/b&gt;"'), html);
+  assert.ok(html.includes('title="2026-10-22 10:00 kiro\n検証機で再現\n2行目も出す &lt;b&gt;x&lt;/b&gt;"'), html);
 });
 
 test('resolveComments: 件数が合うキャッシュ > 件数が合う詳細 > 古いキャッシュ(要再取得) > 未取得', () => {
@@ -179,7 +185,13 @@ test('画面の配線: スクリプトの読み込み順、カード・TIP・詳
   has(css, ".material-icon.icon-chat-bubble");
   has(css, ".material-icon.icon-add-comment");
   has(css, '.card-comment-text');
-  assert.match(css, /\.card-comment-text\s*\{[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/, '1行で省略記号');
+  assert.match(css, /\.card-comment-text\s*\{[^}]*-webkit-line-clamp:\s*var\(--card-comment-lines,\s*2\)[^}]*line-clamp:\s*var\(--card-comment-lines,\s*2\)/, '行数は変数で指定し、超えた分は省略記号(BT-477)');
+  // BT-477: ヘッダのON/OFFトグル・設定画面の行数・data属性での非表示
+  has(html, 'id="card-comment-toggle-btn"');
+  has(html, 'id="settings-card-comment-lines"');
+  has(app, 'applyCardComment(settings.cardCommentLines, settings.cardCommentVisible)');
+  has(app, "root.setAttribute('data-card-comment'");
+  assert.match(css, /:root\[data-card-comment="off"\]\s+\.card-comment\s*\{[^}]*display:\s*none/, 'OFFならカードのコメントを隠す');
   has(css, '.comment-input');
   has(css, '.comment-section-heading');
   has(css, '.comment-list-collapsed .comment-list-wrap');
