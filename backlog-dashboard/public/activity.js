@@ -396,6 +396,8 @@ function getOrCreateActivityModal() {
   activityModalEl.querySelector('#activity-reload-btn').addEventListener('click', () => {
     loadActivityTags();
     loadActivity(true);
+    // BT-480: 週報タブでは「更新」で週報も再生成する(コメント追加などタスクの変更を反映するため)
+    if (activityViewMode === 'weekly' && typeof reloadWeeklyReport === 'function') reloadWeeklyReport();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && activityModalEl.classList.contains('modal-visible')) {
