@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.32.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.33.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -84,6 +84,12 @@ AGENTS.md.sample（Git管理の唯一の正本）
     - **【表記ゆれの罠】カテゴリ名はNFKC正規化（全角/半角、空白等）を経てマスタに保存される**（例: 全角括弧「（）」が半角「()」になる等）。移行で既存値をそのままマスタに登録すると、`tasks.category`列の元の表記とマスタの表記がずれることがあり、その場合`listCategories`の使用数カウントや`delete-category`のタスク一括更新は**完全一致**で該当タスクを探すため、ずれたタスクが取り残される（使用数が0件なのに値は残っている状態になる）。移行後は`GET /api/categories`の`usageCount`と、実際にその値を使っているはずのタスク件数を見比べて、食い違いがあれば個別に`update-task`で正しい表記へ揃える
   - 更新: `POST /api/update-task {taskId, title?, description?, category?, assignee?, startDate?, dueDate?, completedAt?}` — 渡したフィールドのみ更新。`category`の挙動は追加時と同じ（マスタ登録済みの名前のみ、BM-105）
     - **【BT-458, API 2.22.0】** `completedAt`は現在のステータスが`done`のタスクだけ変更できる。オフセット付きISO 8601日時を渡し、未来日時・不正形式・未完了タスクは400。保存時はUTCへ正規化し、変更は`completed_at_changed`イベントとして履歴に残る。
+  - 説明欄への追記: `POST /api/append-task-description {taskId, text, timestamp?, actor?}` → `{ok, taskId, descriptionLength}`
+    - **【BT-487, API 2.33.0】** `update-task`の`description`は全文置換のため、追記するにはGET→連結→POSTが必要で、JSONの組み立て（特にcurl）と並行更新との競合が難点だった。このAPIは本文だけを送れば、サーバが読み取りと書き込みを1トランザクションで行い、**説明欄の末尾へ原子的に追記する**
+    - 説明欄が空なら本文だけを入れ、空でなければ**空行1つを挟んで**末尾に足す（既存末尾の空白は整理され、改行はLFにそろう）。`timestamp`は既定でtrueで、追記の先頭に**`----YYYY-MM-DD HH:MM ADD----`（JST）の区切り行**を1行入れる。`timestamp:false`で区切り行を付けない。boolean以外は400 `invalid_timestamp`
+    - `text`が文字列でない・空白だけ・1万文字超は400 `invalid_text`、`taskId`が無ければ400 `invalid_request`、存在しない（論理削除済み含む）タスクは404 `not_found`。バックアップ中は全POST共通の409
+    - **履歴（`task_events`、`/api/activity`）には記録しない**（何度も追記するとノイズになるため）。`tasks.updated_at`と`updated_by`（`actor`。未指定は`user`）だけ更新する。`update-task`は`actor`を受け取らず更新者が`user`固定だが、こちらは`actor`が反映される
+    - **AIが説明欄に記録する場合の作法**: 方針に合意した・重要な判断を下した・作業を完了した、のタイミングで、このAPIに`actor`に自身の識別子を渡して追記する。説明欄の全文を書き直す必要がある時だけ`update-task`を使う
   - 並べ替え: `POST /api/reorder {orderedIds: [taskId, ...]}`（2件以上）— 同じ親を持つ子タスク同士、またはトップレベルで同じ実効ステータス同士でないと400
   - 親子付け替え: `POST /api/attach-to-parent {taskIds: [...], parentId}` / `POST /api/detach-from-parent {taskId}`（親子は2階層まで）
   - 削除: `POST /api/delete-task {taskId}` / `POST /api/delete-tasks {taskIds: [...]}` — **論理削除**（`deleted_at`を立てるのみで物理削除ではない）。子を持つタスクは拒否される（409）
@@ -197,7 +203,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
   1. ユーザーとの間で方針・対象範囲・実施計画に合意した時点（合意した計画そのものを記録する）
   2. 作業中に重要な判断（何を対象にした/しなかった、なぜそう判断したか）を下した時点
   3. 完了時、実施した作業内容とその結果の要約
-- 更新方法: `POST /api/update-task {taskId, description}` は**全文置換**（差分追記APIはない）。追記する場合は事前に`GET /api/task/:id`で現在の説明を取得し、末尾に連結してから渡す
+- 更新方法（BT-487）: 説明欄への**追記は`POST /api/append-task-description {taskId, text, actor:"<自分のAI識別子>"}`を使う**。`GET`で取得して連結する手間がなく、サーバが原子的に末尾へ追記するため、並行する更新とも競合しない。既定で追記の先頭に`----YYYY-MM-DD HH:MM ADD----`（JST）の区切り行が付く（付けたくない時は`timestamp:false`）。`update-task`の`description`は**全文置換**なので、説明欄を書き直す時だけ使う（事前に`GET /api/task/:id`で現在の説明を取得し、全文を渡す。`update-task`は`actor`を受け取らず更新者が`user`固定になる点も追記APIとの差）
 - 理由: タスクの説明欄は、対象範囲・判断・実施結果を残す恒久的な記録であるため、会話ログだけに依存してはならない。
 
 ## 完了前のユーザー確認とGit連携フロー（BT-289で明文化）
