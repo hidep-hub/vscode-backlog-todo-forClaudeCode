@@ -130,6 +130,7 @@ function getOrCreateWeeklyPane(container) {
     </div>`;
 
   initWeeklyResizer(container);
+  setupWeeklyTaskIdClicks(container.querySelector('#weekly-preview'));
 
   const $ = sel => container.querySelector(sel);
   // 設定が変わったら少し待ってプレビューを更新する(日付はカレンダーで選ぶと change が飛ぶ)
@@ -337,6 +338,16 @@ function weeklyPresetRange(range) {
   return { monday, sunday };
 }
 
+// BT-480: 履歴ダイアログの「更新」から呼ぶ。手編集中は内容を守って再生成せず、その旨を知らせる。
+function reloadWeeklyReport() {
+  if (!weeklyPaneEl) return;
+  if (weeklyManualEdit) {
+    setWeeklyStatus('手編集中のため更新していません(「設定から再生成」で最新にできます)', true);
+    return;
+  }
+  refreshWeeklyPreview();
+}
+
 function setWeeklyStatus(text, isError = false) {
   const el = weeklyPaneEl.querySelector('#weekly-status');
   el.textContent = text;
@@ -378,7 +389,94 @@ async function refreshWeeklyPreview() {
 
 function renderWeeklyPreviewHtml(markdown) {
   const m = getWeeklyMarked();
-  weeklyPaneEl.querySelector('#weekly-preview').innerHTML = m ? m.parse(markdown) : `<pre>${escapeHtml(markdown)}</pre>`;
+  const el = weeklyPaneEl.querySelector('#weekly-preview');
+  el.innerHTML = m ? m.parse(markdown) : `<pre>${escapeHtml(markdown)}</pre>`;
+  decorateWeeklyTaskIds(el);
+}
+
+// BT-480: プレビュー(DOMだけ)のタスクIDを、詳細モーダルを開くクリック対象にし、💬でコメント入力を開けるようにする。
+// コピー/ダウンロードは元のMarkdown文字列(weeklyLastMarkdown)を使うので、ここで足した要素は出力に入らない。
+// 画面を選択してコピーした場合に備え、リンク(<a>)にはせず、ボタンは user-select:none にする。
+const WEEKLY_TASK_ID_RE = /^[A-Z][A-Z0-9]*-\d+$/;
+
+function makeWeeklyTaskIdNodes(id) {
+  const frag = document.createDocumentFragment();
+  const span = document.createElement('span');
+  span.className = 'weekly-task-id';
+  span.dataset.taskId = id;
+  span.title = 'タスクの詳細を開く';
+  span.textContent = id;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'weekly-task-comment-btn';
+  btn.dataset.taskId = id;
+  btn.title = 'コメントを追加する';
+  btn.textContent = '💬';
+  frag.append(span, btn);
+  return frag;
+}
+
+function decorateWeeklyTaskIds(root) {
+  // 表のID列(ヘッダーが「ID」の列)
+  for (const table of root.querySelectorAll('table')) {
+    const heads = [...table.querySelectorAll('thead th')];
+    const col = heads.findIndex(th => th.textContent.trim() === 'ID');
+    if (col < 0) continue;
+    for (const tr of table.querySelectorAll('tbody tr')) {
+      const td = tr.children[col];
+      const id = td && td.textContent.trim();
+      if (id && WEEKLY_TASK_ID_RE.test(id)) td.replaceChildren(makeWeeklyTaskIdNodes(id));
+    }
+  }
+}
+
+async function openWeeklyTask(id, { comment = false, anchor = null } = {}) {
+  try {
+    const full = await fetchTaskDetail(id);
+    if (!full) { setWeeklyStatus(`${id} を取得できませんでした`, true); return; }
+    if (comment) {
+      const rect = anchor.getBoundingClientRect();
+      openTaskQuickTip(full, rect.left, rect.bottom + 6, { focusComment: true });
+    } else {
+      openCardDetail(full);
+    }
+    watchWeeklyTaskClose();
+  } catch {
+    setWeeklyStatus(`${id} を開けませんでした`, true);
+  }
+}
+
+// BT-480: 週報から開いた詳細/TIPを閉じたら、週報を自動で再生成する(コメントや編集の結果をすぐ見られるように)。
+// 詳細・子詳細・確認ダイアログ・TIPがすべて閉じた時点で1回だけ。手編集中は reloadWeeklyReport が守る。
+let weeklyCloseObserver = null;
+let weeklyCloseTimer = null;
+
+function weeklyTaskDialogsOpen() {
+  if (document.querySelector('.task-quick-tip-visible')) return true;
+  return !!document.querySelector('.modal-overlay.modal-visible:not(.detail-docked)');
+}
+
+function watchWeeklyTaskClose() {
+  if (weeklyCloseObserver) return;
+  weeklyCloseObserver = new MutationObserver(() => {
+    clearTimeout(weeklyCloseTimer);
+    weeklyCloseTimer = setTimeout(() => {
+      if (weeklyTaskDialogsOpen()) return; // まだ何か開いている(別の変更でも再判定される)
+      weeklyCloseObserver.disconnect();
+      weeklyCloseObserver = null;
+      if (weeklyPaneEl && weeklyPaneEl.offsetParent !== null) reloadWeeklyReport();
+    }, 250);
+  });
+  weeklyCloseObserver.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+}
+
+function setupWeeklyTaskIdClicks(preview) {
+  preview.addEventListener('click', (e) => {
+    const btn = e.target.closest('.weekly-task-comment-btn');
+    if (btn) { openWeeklyTask(btn.dataset.taskId, { comment: true, anchor: btn }); return; }
+    const idEl = e.target.closest('.weekly-task-id');
+    if (idEl) openWeeklyTask(idEl.dataset.taskId);
+  });
 }
 
 function renderWeeklyResult({ markdown, warnings = [] }) {
