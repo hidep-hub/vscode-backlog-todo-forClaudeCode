@@ -39,6 +39,12 @@ const COLUMN_DEFS = [
   { key: 'external', label: '外部ITS Issue' }, // Redmine/GitLab(BT-438)
   { key: 'comment', label: 'コメント' }, // 集計期間内の最新1件(BM-136)
 ];
+// 週報の対象選定E(BT-479)で「タスクを触った」とみなす履歴イベント。ステータス変更(status_changed)は別扱いのA。
+// 並べ替え・説明欄の追記・コメントは履歴に残らないため、ここに含めない(ノイズ防止)。deleted(削除済みは対象外)も含めない
+const TOUCH_EVENT_TYPES = [
+  'created', 'pinned', 'unpinned', 'running_started', 'running_stopped', 'assigned', 'due_date_changed',
+  'tag_added', 'tag_removed', 'category_changed', 'completed_at_changed', 'external_link_added', 'external_link_removed',
+];
 const DEFAULT_COLUMNS = ['id', 'title', 'kind', 'status', 'updatedAt', 'dueDate'];
 
 const DEFAULT_TEMPLATE = `# 週報 {{period}}
@@ -209,21 +215,28 @@ function analyzeWorkspace(db, project, from, to) {
 
   const lastChange = new Map();
   const movedTo = new Map();
+  const touched = new Set(); // 期間内に「触った」履歴(TOUCH_EVENT_TYPES)があるtask_id(BT-479のE)
+  const placeholders = TOUCH_EVENT_TYPES.map(() => '?').join(',');
   const events = db.prepare(`
-    SELECT te.task_id, te.new_value, te.occurred_at
+    SELECT te.task_id, te.event_type, te.new_value, te.occurred_at
     FROM task_events te JOIN tasks t ON t.id = te.task_id
-    WHERE t.workspace = ? AND te.event_type = 'status_changed' ORDER BY te.occurred_at, te.id
-  `).all(project.file);
+    WHERE t.workspace = ? AND te.event_type IN ('status_changed', ${placeholders}) ORDER BY te.occurred_at, te.id
+  `).all(project.file, ...TOUCH_EVENT_TYPES);
   for (const e of events) {
-    lastChange.set(e.task_id, e.occurred_at);
     const day = toJstDate(e.occurred_at);
-    if (day >= from && day <= to) {
+    const inRange = day >= from && day <= to;
+    lastChange.set(e.task_id, e.occurred_at); // 最終更新日の列に使う(ステータス変更に限らず、触った最新の履歴)
+    if (e.event_type !== 'status_changed') {
+      if (inRange) touched.add(e.task_id);
+      continue;
+    }
+    if (inRange) {
       if (!movedTo.has(e.task_id)) movedTo.set(e.task_id, new Set());
       movedTo.get(e.task_id).add(e.new_value);
     }
   }
   const candidates = rows.filter(r => !childIds.has(r.id)); // EPIC自身は対象にしない
-  return { rows, byId, lastChange, movedTo, candidates };
+  return { rows, byId, lastChange, movedTo, touched, candidates };
 }
 
 // 完了(done)で、完了日(completed_at)がJSTの期間内か(BM-156)。
@@ -254,12 +267,16 @@ function effectiveMoved(r, moved) {
  *       B・C と合わせて、未完了タスクは「開始日〜期日の区間が期間と重なる」間は出続ける。
  *       期日が無いタスクは区間として扱わない(開始日が期間内のCだけ)。完了済みは対象外(A・B・Dで拾う)
  *   D) 完了で、完了日が期間内。出力ステータスにDONEを選んでいる時だけ(Aと同じ扱い。BM-156)
+ *   E) 未完了で、期間内に「触った」履歴(TOUCH_EVENT_TYPES)がある(ステータス不問。BT-479)。
+ *      期日・開始日が無く、ステータスも動かしていないが、担当・タグ・カテゴリ・実行中などを触ったタスクを拾う。
+ *      tasks.updated_at は並べ替え(reorder)等でも一斉に動くためノイズになるので使わず、履歴で判断する
  */
 function pickIncluded(analysis, selected, from, to) {
   return analysis.candidates.filter(r => {
     const moved = effectiveMoved(r, analysis.movedTo.get(r.id));
     if (moved && [...moved].some(s => selected.has(s))) return true;
     if (selected.has('done') && completedInPeriod(r, from, to)) return true;
+    if (r.status !== 'done' && analysis.touched.has(r.id)) return true; // E
     if (r.start_date && r.start_date >= from && r.start_date <= to) return true;
     if (r.status !== 'done' && r.start_date && r.due_date && r.start_date < from && r.due_date > to) return true;
     if (!r.due_date) return false;

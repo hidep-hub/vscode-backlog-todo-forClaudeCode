@@ -961,3 +961,47 @@ test('BM-156 件数バッジ: 完了日が期間より前のDONEは、DONEにし
   assert.equal(active.done, false);
   cleanup(ctx);
 });
+
+function addEvent(db, task, eventType, newValue, occurredAt) {
+  db.prepare(`INSERT INTO task_events (task_id, task_display_id, event_type, old_value, new_value, actor, occurred_at)
+    VALUES (?, ?, ?, NULL, ?, 'user', ?)`).run(task.id, task.displayId, eventType, newValue, occurredAt);
+}
+
+test('BT-479 触った履歴(E): 期日・開始日が無くステータスも動かしていなくても、期間内に担当・タグ等を触った未完了タスクは出る', () => {
+  const ctx = createTestDb();
+  const a = addTask(ctx.db, { title: '担当を変えた', status: 'do' });
+  addEvent(ctx.db, a, 'assigned', 'hide', IN_PERIOD);
+  const b = addTask(ctx.db, { title: '実行中にした', status: 'ready' });
+  addEvent(ctx.db, b, 'running_started', null, IN_PERIOD);
+  const c = addTask(ctx.db, { title: '期間外に触った', status: 'do' });
+  addEvent(ctx.db, c, 'tag_added', 'x', '2026-10-01T01:00:00.000Z');
+  addTask(ctx.db, { title: '何も触っていない', status: 'do' });
+  const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
+  assert.deepEqual(itemsOf(data.workspaces[0]).map(i => i.title).sort(), ['実行中にした', '担当を変えた']);
+  cleanup(ctx);
+});
+
+test('BT-479 触った履歴(E): 完了済みは対象外(A・Dで拾う)。並べ替え等で動く tasks.updated_at は見ない', () => {
+  const ctx = createTestDb();
+  const a = addTask(ctx.db, { title: '完了済みを触った', status: 'done', completedAt: '2026-10-01T01:00:00.000Z' });
+  addEvent(ctx.db, a, 'tag_added', 'x', IN_PERIOD);
+  const b = addTask(ctx.db, { title: '並べ替えだけ', status: 'do' });
+  ctx.db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(IN_PERIOD, b.id);
+  const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
+  assert.deepEqual(itemsOf(data.workspaces[0]), []);
+  cleanup(ctx);
+});
+
+test('BT-479 触った履歴(E): 子を触るとEPICの1行に集約され、件数バッジにも数える。最終更新日は触った日になる', () => {
+  const ctx = createTestDb();
+  const epic = addTask(ctx.db, { title: '親EPIC', status: 'todo' });
+  const child = addTask(ctx.db, { title: '子', status: 'do', parentId: epic.id });
+  addEvent(ctx.db, child, 'category_changed', 'x', IN_PERIOD);
+  const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
+  const items = itemsOf(data.workspaces[0]);
+  assert.equal(items.length, 1);
+  assert.match(items[0].title, /親EPIC/);
+  assert.equal(items[0].updatedAt, '2026-10-13');
+  assert.equal(data.workspaces[0].statusCounts.counts.do, 1);
+  cleanup(ctx);
+});
