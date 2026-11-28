@@ -194,3 +194,14 @@ test('EPIC内の子カード(ミニボード)にもカテゴリボタンが付�
   assert.match(app, /openCardCategoryPicker\(childCategoryBtnEl\)/);
   assert.match(categoriesJs, /findItemById\(taskId\) \|\| findChildItemById\(taskId\)/);
 });
+
+test('deriveChildCategories: EPICの子由来カテゴリは重複・自身と同じ・カテゴリなしを除く総和 (BM-168)', () => {
+  const logic = require('../public/category-logic.js');
+  const epic = {
+    category: '調査',
+    children: [{ category: '開発' }, { category: '調査' }, { category: '開発' }, { category: '-' }, { category: '' }, { category: '運用' }],
+  };
+  assert.deepEqual(logic.deriveChildCategories(epic), ['開発', '運用']);
+  assert.deepEqual(logic.deriveChildCategories({ category: '-', children: [{ category: '調査' }] }), ['調査']);
+  assert.deepEqual(logic.deriveChildCategories({ category: '調査' }), []);
+});

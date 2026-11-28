@@ -4053,7 +4053,10 @@ function renderBoard(data) {
 
       const id = (showField('id') && item.id && item.id !== '-') ? item.id : '';
       const completedDate = (showField('completedDate') && item.completedDate) ? renderCompletedDateBadge(item.completedDate) : '';
-      const category = (showField('category') && item.category && item.category !== '-') ? categoryBadgeHtml(item.category, { small: true }) : '';
+      // BM-168: EPICは子由来のカテゴリ(重複除く)を薄く続ける(タグのchildTagsと同じ。完了列のコンパクトカードでは出さない)
+      const ownCategory = (item.category && item.category !== '-') ? categoryBadgeHtml(item.category, { small: true }) : '';
+      const childCategories = isCompact ? '' : categoryLogic.deriveChildCategories(item).map(n => categoryBadgeHtml(n, { small: true, dim: true })).join('');
+      const category = showField('category') ? ownCategory + childCategories : '';
 
       // 親Epicへのリンク（BT-201: 親が未完了のまま個別完了した子タスクを完了カラムに混在表示する分）
       // クリックすると親Epicの詳細（ミニボード）を開き、このカードをハイライトする
@@ -4717,9 +4720,16 @@ function buildDetailStatusBadgeHtml(item) {
 }
 
 // 詳細モーダルのカテゴリ欄（BT-457）。タグと同じ右カラムに置き、カテゴリなしなら出さない
+// BM-168: 表示モードのままカテゴリを変更できるよう「変更」ボタンを置く(クリックはcategories.jsが委譲で処理する)。
+// カテゴリなしでもセクションを出す。EPICは子由来のカテゴリ(重複除く)を薄く添える(読み取り専用)。
 function buildDetailCategoryHtml(item) {
-  if (!item.category || item.category === '-') return '';
-  return `<div class="detail-section detail-category-section"><h4>カテゴリ</h4>${categoryBadgeHtml(item.category)}</div>`;
+  if (!item.id || item.id === '-') return '';
+  const hasOwn = item.category && item.category !== '-';
+  const own = hasOwn ? categoryBadgeHtml(item.category) : '<span class="detail-category-none">カテゴリなし</span>';
+  const derived = categoryLogic.deriveChildCategories(item).map(name => categoryBadgeHtml(name, { dim: true })).join('');
+  const derivedHtml = derived ? `<div class="detail-tag-derived"><span class="detail-tag-derived-label">子のカテゴリ</span>${derived}</div>` : '';
+  return `<div class="detail-section detail-category-section"><h4>カテゴリ</h4>
+    <div class="detail-category-row" data-task-id="${escapeHtml(item.id)}">${own}<button type="button" class="detail-category-change-btn" title="既存のカテゴリから選んで変更する">変更</button></div>${derivedHtml}</div>`;
 }
 
 // 詳細モーダルのタグ欄（BT-395）。自分のタグは×で外せ、「＋ タグ」で既存タグから選んで付け外しする。
