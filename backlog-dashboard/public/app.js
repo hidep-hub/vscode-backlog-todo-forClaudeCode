@@ -571,6 +571,7 @@ function setSettingsTab(tab) {
     btn.setAttribute('aria-selected', String(name === active));
   }
   if (active === 'global') populateGlobalSettings();
+  else populateColumnVisibility();
 }
 
 document.querySelectorAll('.settings-tab').forEach(btn => {
@@ -650,6 +651,7 @@ function onSettingsWorkspaceChanged() {
   loadGithubSettingsForSelectedProject();
   loadRedmineSettingsForSelectedProject();
   loadGitlabSettingsForSelectedProject();
+  populateColumnVisibility();
 }
 
 // --- ワークスペース新規作成 (BT-360) ---
@@ -3530,14 +3532,110 @@ if (headerHeatmapEl) {
   headerHeatmapEl.addEventListener('click', () => openSettingsPanel(activeWorkspace(), 'global'));
 }
 
-// --- メインボードの列の並び替え (BT-428) ---
-// 現在のボードの列順(currentBoardData.columns)を上下ボタンで編集し、保存でPOST /api/update-column-order。
-// 保存後はサーバーのboard broadcastでメインボードが並び替わる。
+// --- メインボードの列の並び替え・表示切替 (BT-428, BM-173) ---
+// 列順はサーバーで全体共有し、表示状態はワークスペースごとのlocalStorageに保存する。
+const COLUMN_VISIBILITY_KEY_PREFIX = 'dashboard.statusVisibility.';
 const columnOrderListEl = document.getElementById('settings-column-order');
 const columnOrderSaveEl = document.getElementById('settings-column-order-save');
 const columnOrderStatusEl = document.getElementById('settings-column-order-status');
+const columnVisibilityListEl = document.getElementById('settings-column-visibility');
+const columnVisibilityStatusEl = document.getElementById('settings-column-visibility-status');
 let columnOrderDraft = []; // [{id,label}]
 let columnOrderBaseline = []; // 保存済みの並び(id配列)
+
+function workspaceFileForName(workspace, boardData = currentBoardData) {
+  if (!workspace) return '';
+  const fileMap = (boardData && boardData.projectFileMap) || {};
+  return fileMap[workspace] || workspace;
+}
+
+function columnVisibilityStorageKey(workspace) {
+  const file = workspaceFileForName(workspace);
+  return file ? `${COLUMN_VISIBILITY_KEY_PREFIX}${file}` : '';
+}
+
+function hiddenColumnIdsForWorkspace(workspace) {
+  const key = columnVisibilityStorageKey(workspace);
+  if (!key) return new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || '[]');
+    return new Set(Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHiddenColumnIdsForWorkspace(workspace, hiddenIds) {
+  const key = columnVisibilityStorageKey(workspace);
+  if (!key) return;
+  localStorage.setItem(key, JSON.stringify([...hiddenIds]));
+}
+
+function isStatusColumnVisible(columnId, workspace) {
+  return !workspace || !hiddenColumnIdsForWorkspace(workspace).has(columnId);
+}
+
+function visibleColumnsForBoard(data, laneKey) {
+  const workspace = laneKey !== null ? laneKey : currentFilter;
+  if (!workspace) return data.columns;
+  const visible = data.columns.filter(col => isStatusColumnVisible(col.id, workspace));
+  // 古い値や手動編集で全列が非表示になっても、ボードを空にしない。
+  return visible.length > 0 ? visible : data.columns.slice(0, 1);
+}
+
+function setColumnVisibilityStatus(text) {
+  if (columnVisibilityStatusEl) columnVisibilityStatusEl.textContent = text;
+}
+
+function toggleStatusColumnVisibility(workspace, columnId) {
+  if (!workspace) {
+    setColumnVisibilityStatus('ワークスペースを選択してね');
+    return;
+  }
+  const columns = (currentBoardData && currentBoardData.columns) || [];
+  const hiddenIds = hiddenColumnIdsForWorkspace(workspace);
+  const visibleCount = columns.filter(col => !hiddenIds.has(col.id)).length;
+  if (!hiddenIds.has(columnId) && visibleCount <= 1) {
+    setColumnVisibilityStatus('最低1列は表示してね');
+    return;
+  }
+  if (hiddenIds.has(columnId)) hiddenIds.delete(columnId);
+  else hiddenIds.add(columnId);
+  saveHiddenColumnIdsForWorkspace(workspace, hiddenIds);
+  setColumnVisibilityStatus('表示設定を保存したよ');
+  if (lastBoardData) renderBoard(lastBoardData);
+  renderColumnVisibility();
+}
+
+function populateColumnVisibility() {
+  if (!columnVisibilityListEl) return;
+  setColumnVisibilityStatus('');
+  renderColumnVisibility();
+}
+
+function renderColumnVisibility() {
+  if (!columnVisibilityListEl) return;
+  const cols = (currentBoardData && currentBoardData.columns) || [];
+  const workspace = settingsWorkspace;
+  const workspaceSelected = !!workspace;
+  columnVisibilityListEl.innerHTML = cols.map(c => {
+    const visible = isStatusColumnVisible(c.id, workspace);
+    const visibilityLabel = visible ? `${c.label}を非表示` : `${c.label}を表示`;
+    return `
+    <li class="column-order-item${visible ? '' : ' is-column-hidden'}" data-id="${escapeHtml(c.id)}">
+      <div class="column-order-preview-header">
+        <div class="column-order-preview-top">
+          <span class="column-order-label">${escapeHtml(c.label || c.id)}</span>
+          <button type="button" class="column-visibility-btn${visible ? ' is-visible' : ' is-hidden'}" data-visibility-toggle title="${escapeHtml(visibilityLabel)}" aria-label="${escapeHtml(visibilityLabel)}" aria-pressed="${visible}"${workspaceSelected ? '' : ' disabled'}><span class="material-icon icon-visibility" aria-hidden="true"></span></button>
+        </div>
+        <span class="column-order-preview-kind">ボード列</span>
+      </div>
+    </li>`;
+  }).join('');
+  columnVisibilityListEl.querySelectorAll('.column-visibility-btn').forEach(btn => btn.addEventListener('click', () => {
+    toggleStatusColumnVisibility(settingsWorkspace, btn.closest('.column-order-item').dataset.id);
+  }));
+}
 
 function populateColumnOrder() {
   const cols = (currentBoardData && currentBoardData.columns) || [];
@@ -3551,7 +3649,9 @@ function renderColumnOrder() {
   columnOrderListEl.innerHTML = columnOrderDraft.map((c, i) => `
     <li class="column-order-item" data-id="${escapeHtml(c.id)}">
       <div class="column-order-preview-header">
-        <span class="column-order-label">${escapeHtml(c.label)}</span>
+        <div class="column-order-preview-top">
+          <span class="column-order-label">${escapeHtml(c.label)}</span>
+        </div>
         <span class="column-order-preview-kind">ボード列</span>
       </div>
       <div class="column-order-actions">
@@ -3579,6 +3679,20 @@ function renderColumnOrder() {
   }));
   columnOrderSaveEl.disabled = columnOrderDraft.map(c => c.id).join() === columnOrderBaseline.join();
 }
+
+function resetStatusColumnVisibility() {
+  if (!settingsWorkspace) {
+    setColumnVisibilityStatus('ワークスペースを選択してね');
+    return;
+  }
+  saveHiddenColumnIdsForWorkspace(settingsWorkspace, new Set());
+  setColumnVisibilityStatus('すべての列を表示したよ');
+  if (lastBoardData) renderBoard(lastBoardData);
+  renderColumnVisibility();
+}
+
+document.getElementById('settings-columns-show-all')?.addEventListener('click', resetStatusColumnVisibility);
+document.getElementById('settings-columns-reset-visibility')?.addEventListener('click', resetStatusColumnVisibility);
 
 columnOrderSaveEl.addEventListener('click', async () => {
   columnOrderStatusEl.textContent = '保存中...';
@@ -4034,6 +4148,13 @@ function renderBoard(data) {
       ? `<button class="done-today-btn${doneTodayOnly ? ' filter-active' : ''}" data-col-id="${col.id}" title="本日完了分のみ表示（達成感モード）"><span class="material-icon icon-celebration"></span> 今日</button>`
       : '';
 
+    // BM-173: メインボードの列タイトルからも表示を切り替えられるようにする。
+    // All Projectsの横断表示には単一の保存先がないため、ワークスペース選択時またはレーン内だけ有効にする。
+    const columnVisibilityWorkspace = laneKey !== null ? laneKey : currentFilter;
+    const columnVisibilityEnabled = !!columnVisibilityWorkspace;
+    const columnVisibilityVisible = isStatusColumnVisible(col.id, columnVisibilityWorkspace);
+    const columnVisibilityButtonHtml = `<button type="button" class="column-visibility-btn board-column-visibility-btn${columnVisibilityVisible ? ' is-visible' : ' is-hidden'}" data-col-id="${escapeHtml(col.id)}" data-workspace="${escapeHtml(columnVisibilityWorkspace)}" title="${columnVisibilityEnabled ? `${escapeHtml(col.label)}を非表示` : 'ワークスペースを選択すると表示を切り替えられます'}" aria-label="${columnVisibilityEnabled ? `${escapeHtml(col.label)}を非表示` : 'ワークスペースを選択すると表示を切り替えられます'}" aria-pressed="${columnVisibilityVisible}"${columnVisibilityEnabled ? '' : ' disabled'}><span class="material-icon icon-visibility" aria-hidden="true"></span></button>`;
+
     // カウント/limit表示エリア
     let countAreaHtml;
     if (doneTodayActive) {
@@ -4050,6 +4171,7 @@ function renderBoard(data) {
       <div class="column-header">
         <span>${col.label}</span>
         <div class="column-header-right">
+          ${columnVisibilityButtonHtml}
           ${doneTodayToggleHtml}
           ${!isCompact ? columnSortSelectHtml(col.id) : ''}
           ${countAreaHtml}
@@ -4316,7 +4438,7 @@ function renderBoard(data) {
         laneBody.className = 'board-lane-body';
         const laneColumnsEl = document.createElement('div');
         laneColumnsEl.className = 'board-columns';
-        for (const col of data.columns) {
+        for (const col of visibleColumnsForBoard(data, laneKey)) {
           laneColumnsEl.appendChild(buildBoardColumn(col, laneKey));
         }
         laneBody.appendChild(laneColumnsEl);
@@ -4328,10 +4450,12 @@ function renderBoard(data) {
     const boardColumnsEl = document.createElement('div');
     boardColumnsEl.className = 'board-columns';
     boardEl.appendChild(boardColumnsEl);
-    for (const col of data.columns) {
+    for (const col of visibleColumnsForBoard(data, null)) {
       boardColumnsEl.appendChild(buildBoardColumn(col, null));
     }
   }
+
+  updateBoardColumnResponsive();
 
   // プロジェクト別残タスクバッジ表示（クリックでフィルタ連携）
   const badgesEl = document.getElementById('project-badges');
@@ -4384,6 +4508,15 @@ function renderBoard(data) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       openAddTaskForm(btn.dataset.colStatus, btn.dataset.lane || currentFilter || '', '');
+    });
+  });
+
+  // メインボードの列タイトルにある表示切替（BM-173）
+  boardEl.querySelectorAll('.board-column-visibility-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      toggleStatusColumnVisibility(btn.dataset.workspace, btn.dataset.colId);
     });
   });
 
@@ -7082,15 +7215,43 @@ function isDetailDockAllowed() {
   return !document.querySelector(DETAIL_UNDER_OVERLAY_SELECTOR);
 }
 
+// 3列表示は4列表示より狭い幅まで、4列表示も少しだけ狭い幅まで横並びを維持する。
+const THREE_COLUMN_STACK_WIDTH = 560;
+const FOUR_COLUMN_STACK_WIDTH = 700;
+
+function updateBoardColumnResponsive() {
+  const width = boardEl.clientWidth;
+  const keepThreeColumns = width > THREE_COLUMN_STACK_WIDTH && width <= 800;
+  const keepFourColumns = width > FOUR_COLUMN_STACK_WIDTH && width <= 800;
+  const root = document.documentElement;
+  const directColumns = [...boardEl.children].find(el => el.classList.contains('board-columns'));
+  const flatColumnCount = directColumns ? directColumns.children.length : 0;
+  const flatNarrowThree = flatColumnCount === 3 && keepThreeColumns;
+  const flatNarrowFour = flatColumnCount === 4 && keepFourColumns;
+  boardEl.classList.toggle('board-three-columns-narrow', flatNarrowThree);
+  boardEl.classList.toggle('board-four-columns-narrow', flatNarrowFour);
+
+  boardEl.querySelectorAll('.board-lane').forEach(lane => {
+    const columns = lane.querySelector(':scope > .board-lane-body > .board-columns');
+    const count = columns ? columns.children.length : 0;
+    lane.classList.toggle('board-lane-three-columns-narrow', count === 3 && keepThreeColumns);
+    lane.classList.toggle('board-lane-four-columns-narrow', count === 4 && keepFourColumns);
+  });
+  // レーン表示では4列レーンのナビゲーションも必要なため、狭幅レールは残す。
+  root.classList.toggle('board-three-columns-narrow', flatNarrowThree);
+  root.classList.toggle('board-four-columns-narrow', flatNarrowFour);
+}
+
 // 分割中にボード側が狭くなった時は、画面幅800px以下と同じ縦積みレイアウトに切り替える。
 function updateBoardCompact() {
   const docked = isDetailPaneInUse();
   const compact = docked && boardEl.offsetWidth <= 800;
   const root = document.documentElement;
-  if (compact === root.hasAttribute('data-board-compact')) return;
+  const wasCompact = root.hasAttribute('data-board-compact');
   if (compact) root.setAttribute('data-board-compact', '');
   else root.removeAttribute('data-board-compact');
-  requestAnimationFrame(positionNarrowRail);
+  updateBoardColumnResponsive();
+  if (compact !== wasCompact) requestAnimationFrame(positionNarrowRail);
 }
 
 function updateDetailLayoutBtn() {

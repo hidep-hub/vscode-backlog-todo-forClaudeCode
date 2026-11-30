@@ -39,6 +39,7 @@
 .material-icon.icon-local-shipping{ -webkit-mask-image: url('icons/local_shipping.svg'); mask-image: url('icons/local_shipping.svg'); }
 .material-icon.icon-lock-open     { -webkit-mask-image: url('icons/lock_open.svg'); mask-image: url('icons/lock_open.svg'); }
 .material-icon.icon-stacks        { -webkit-mask-image: url('icons/stacks.svg'); mask-image: url('icons/stacks.svg'); }
+.material-icon.icon-visibility    { -webkit-mask-image: url('icons/visibility.svg'); mask-image: url('icons/visibility.svg'); }
 .material-icon.icon-note          { -webkit-mask-image: url('icons/note.svg'); mask-image: url('icons/note.svg'); }
 .material-icon.icon-sticky-note   { -webkit-mask-image: url('icons/sticky_note_2.svg'); mask-image: url('icons/sticky_note_2.svg'); }
 .material-icon.icon-content-copy  { -webkit-mask-image: url('icons/content_copy.svg'); mask-image: url('icons/content_copy.svg'); }
@@ -3969,7 +3970,23 @@ body {
   background: var(--card);
 }
 
+.column-order-hint {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
 .column-order-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.column-visibility-list {
   list-style: none;
   margin: 0 0 8px;
   padding: 0;
@@ -3995,6 +4012,115 @@ body {
   gap: 2px;
   padding: 8px 9px;
   border-bottom: 1px solid var(--border);
+}
+
+.column-order-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.column-visibility-workspace-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.column-visibility-workspace-field label {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.column-visibility-workspace-field select {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.column-visibility-hint {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.column-visibility-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.column-visibility-actions button {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.7rem;
+}
+
+.column-visibility-actions button:hover,
+.column-visibility-actions button:focus-visible {
+  background: var(--card-hover);
+  color: var(--text);
+  outline: 0;
+}
+
+.column-visibility-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+
+.column-visibility-btn:hover:not(:disabled),
+.column-visibility-btn:focus-visible:not(:disabled) {
+  color: var(--accent);
+  background: var(--card-hover);
+  border-color: var(--border);
+  outline: 0;
+}
+
+.column-visibility-btn .material-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.column-visibility-btn.is-hidden::after {
+  content: '';
+  position: absolute;
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
+
+.column-visibility-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.column-order-item.is-column-hidden {
+  opacity: 0.72;
+}
+
+.column-order-item.is-column-hidden .column-order-label {
+  color: var(--text-muted);
 }
 
 .column-order-preview-kind {
@@ -4040,7 +4166,8 @@ body {
 }
 
 @media (max-width: 640px) {
-  .column-order-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .column-order-list,
+  .column-visibility-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* バッジ行右端の全体設定ボタン (BT-428)。見た目は左端のbadge-mode-btnと揃える */
@@ -4440,6 +4567,16 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.board-column-visibility-btn {
+  width: 20px;
+  height: 20px;
+}
+
+.board-column-visibility-btn .material-icon {
+  width: 15px;
+  height: 15px;
 }
 
 .column-sort-select {
@@ -8941,6 +9078,119 @@ html[data-board-compact] .narrow-rail {
 html[data-board-compact] .column-compact {
   min-width: 180px;
   max-width: 240px;
+}
+
+/* BM-173: 3列表示(DONEなどを非表示)は、4列表示より狭い幅まで横並びを維持する。
+   560px未満では上の縦積みレイアウトへ戻す。カードの文字が折り返して縦に伸びることは許容する。 */
+@media (max-width: 800px) {
+  html.board-three-columns-narrow .narrow-rail {
+    display: none;
+  }
+
+  html[data-board-compact] .board.board-three-columns-narrow,
+  .board.board-three-columns-narrow {
+    overflow-y: auto;
+    padding-left: 16px;
+  }
+
+  html[data-board-compact] .board.board-three-columns-narrow > .board-columns,
+  .board.board-three-columns-narrow > .board-columns {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  html[data-board-compact] .board.board-three-columns-narrow > .board-columns > .column,
+  .board.board-three-columns-narrow > .board-columns > .column {
+    flex: 1 1 0;
+    min-width: 160px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.board-three-columns-narrow > .board-columns > .column-compact,
+  .board.board-three-columns-narrow > .board-columns > .column-compact {
+    min-width: 150px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-three-columns-narrow .board-columns,
+  .board.lane-mode-active .board-lane.board-lane-three-columns-narrow .board-columns {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-three-columns-narrow .column,
+  .board.lane-mode-active .board-lane.board-lane-three-columns-narrow .column {
+    flex: 1 1 0;
+    min-width: 160px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-three-columns-narrow .column-compact,
+  .board.lane-mode-active .board-lane.board-lane-three-columns-narrow .column-compact {
+    min-width: 150px;
+    max-width: none;
+  }
+
+  /* 4列表示は700px超まで横並びを維持し、通常列160px・完了列140pxで収める。 */
+  html.board-four-columns-narrow .narrow-rail {
+    display: none;
+  }
+
+  html[data-board-compact] .board.board-four-columns-narrow,
+  .board.board-four-columns-narrow {
+    overflow-y: auto;
+    padding-left: 16px;
+  }
+
+  html[data-board-compact] .board.board-four-columns-narrow > .board-columns,
+  .board.board-four-columns-narrow > .board-columns {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  html[data-board-compact] .board.board-four-columns-narrow > .board-columns > .column,
+  .board.board-four-columns-narrow > .board-columns > .column {
+    flex: 1 1 0;
+    min-width: 160px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.board-four-columns-narrow > .board-columns > .column-compact,
+  .board.board-four-columns-narrow > .board-columns > .column-compact {
+    min-width: 140px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-four-columns-narrow .board-columns,
+  .board.lane-mode-active .board-lane.board-lane-four-columns-narrow .board-columns {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-four-columns-narrow .column,
+  .board.lane-mode-active .board-lane.board-lane-four-columns-narrow .column {
+    flex: 1 1 0;
+    min-width: 160px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-four-columns-narrow .column-compact,
+  .board.lane-mode-active .board-lane.board-lane-four-columns-narrow .column-compact {
+    min-width: 140px;
+    max-width: none;
+  }
 }
 
 /* ==========================================================================
