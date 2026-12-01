@@ -204,7 +204,7 @@ test('画面の配線: スクリプトの読み込み順、カード・TIP・詳
   has(app, "const agents = ['codex', 'claude-code', 'kiro', 'kiro-crew'];");
   has(app, "agentId === 'kiro' || agentId === 'kiro-crew'");
   assert.ok(fs.existsSync(path.join(publicDir, 'kiro-crew-icon.png')));
-  has(css, '.running-agent[data-agent="kiro-crew"] .running-agent-icon');
+  assert.match(css, /\.running-agent\[data-agent="kiro-crew"\] \.running-agent-icon\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;[^}]*border-radius:\s*50%/, 'Kiro Crewも既存アクターと同じ丸いサイズ');
   has(css, '.comment-avatar-kiro-crew');
   has(css, '.comment-avatar-kiro-crew .comment-avatar-image');
   has(css, '.comment-avatar');

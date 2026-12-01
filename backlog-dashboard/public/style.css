@@ -867,11 +867,11 @@ body {
   height: 30px;
 }
 
-/* Kiro Crewの紫色アイコンはキャラクターが見えるサイズで表示する。 */
+/* Kiro Crewのアイコンも既存アクターと同じ丸いサイズで表示する。 */
 .running-agent[data-agent="kiro-crew"] .running-agent-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
 }
 
 .running-agent img[src="codex-icon.svg"],
