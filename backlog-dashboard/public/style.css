@@ -867,6 +867,13 @@ body {
   height: 30px;
 }
 
+/* Kiro Crewの紫色アイコンはキャラクターが見えるサイズで表示する。 */
+.running-agent[data-agent="kiro-crew"] .running-agent-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
 .running-agent img[src="codex-icon.svg"],
 .activity-agent img[src="codex-icon.svg"] {
   filter: brightness(0) saturate(100%) invert(67%) sepia(44%) saturate(649%) hue-rotate(184deg) brightness(101%) contrast(97%);
@@ -8633,6 +8640,7 @@ body.weekly-resizing { user-select: none; cursor: col-resize; }
 /* AIごとに固定色を持たせ、Light/Darkのどちらでもロゴの輪郭を保つ。 */
 .comment-avatar-claude { background: #f97316; }
 .comment-avatar-kiro { background: #7c3aed; }
+.comment-avatar-kiro-crew { background: #6d28d9; }
 .comment-avatar-codex { background: #0ea5e9; }
 
 .comment-avatar-ai .comment-avatar-image {
@@ -8645,6 +8653,12 @@ body.weekly-resizing { user-select: none; cursor: col-resize; }
 .comment-avatar-codex .comment-avatar-image {
   width: 100%;
   height: 100%;
+}
+
+.comment-avatar-kiro-crew .comment-avatar-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .comment-avatar-image {

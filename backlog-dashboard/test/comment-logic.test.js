@@ -100,8 +100,12 @@ test('buildCommentItemHtml: 投稿者ごとのアイコン付き吹き出しを�
 
   const claude = logic.buildCommentItemHtml({ id: 4, body: '確認', createdAt: '2026-10-22T06:05:00.000Z', createdBy: 'claude-code' });
   const kiro = logic.buildCommentItemHtml({ id: 5, body: '確認', createdAt: '2026-10-22T06:05:00.000Z', createdBy: 'kiro' });
+  const kiroCrew = logic.buildCommentItemHtml({ id: 6, body: '確認', createdAt: '2026-10-22T06:05:00.000Z', createdBy: 'kiro-crew' });
   assert.match(claude, /comment-avatar-claude/);
   assert.match(kiro, /comment-avatar-kiro/);
+  assert.match(kiroCrew, /comment-avatar-kiro-crew/);
+  assert.match(kiroCrew, /src="kiro-crew-icon\.png"/);
+  assert.match(kiroCrew, /<span class="comment-item-author">Kiro Crew<\/span>/);
 });
 
 test('buildCommentSectionHtml: 見出し・入力欄・一覧(読み込み中/空/あり)を組み立て、値はエスケープする', () => {
@@ -195,6 +199,14 @@ test('画面の配線: スクリプトの読み込み順、カード・TIP・詳
   has(css, '.comment-input');
   has(css, '.comment-section-heading');
   has(css, '.comment-list-collapsed .comment-list-wrap');
+  has(app, 'const RUNNING_AGENT_META = {');
+  has(app, "'kiro-crew': { label: 'Kiro Crew', icon: 'kiro-crew-icon.png' }");
+  has(app, "const agents = ['codex', 'claude-code', 'kiro', 'kiro-crew'];");
+  has(app, "agentId === 'kiro' || agentId === 'kiro-crew'");
+  assert.ok(fs.existsSync(path.join(publicDir, 'kiro-crew-icon.png')));
+  has(css, '.running-agent[data-agent="kiro-crew"] .running-agent-icon');
+  has(css, '.comment-avatar-kiro-crew');
+  has(css, '.comment-avatar-kiro-crew .comment-avatar-image');
   has(css, '.comment-avatar');
   has(css, '.comment-avatar-claude');
   has(css, '.comment-avatar-kiro');

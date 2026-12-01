@@ -13,6 +13,7 @@
     codex: { label: 'Codex', icon: 'codex-icon.svg', avatarClass: 'comment-avatar-codex' },
     'claude-code': { label: 'Claude Code', icon: 'claude-icon.png', avatarClass: 'comment-avatar-claude' },
     kiro: { label: 'Kiro', icon: 'kiro-run-icon.png', avatarClass: 'comment-avatar-kiro' },
+    'kiro-crew': { label: 'Kiro Crew', icon: 'kiro-crew-icon.png', avatarClass: 'comment-avatar-kiro-crew' },
     user: { label: 'ユーザー', icon: null },
   };
 

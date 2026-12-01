@@ -3964,6 +3964,7 @@ const RUNNING_AGENT_META = {
   codex: { label: 'Codex', icon: 'codex-icon.svg' },
   'claude-code': { label: 'Claude Code', icon: 'claude-icon.png' },
   kiro: { label: 'Kiro', icon: 'kiro-run-icon.png' },
+  'kiro-crew': { label: 'Kiro Crew', icon: 'kiro-crew-icon.png' },
   user: { label: 'User', icon: 'icons/person.svg' },
 };
 
@@ -3982,7 +3983,7 @@ function renderRunningStrip(data) {
   }
   // BM-014: 進行中タスクがある間は、ロゴ右下の接続状態ドットを消さず脈動させ続ける。
   setRunningTasksPresence(running.length > 0);
-  const agents = ['codex', 'claude-code', 'kiro'];
+  const agents = ['codex', 'claude-code', 'kiro', 'kiro-crew'];
   for (const { item } of running) {
     const agentId = item.agentId || 'user';
     if (!agents.includes(agentId)) agents.push(agentId);
@@ -3996,7 +3997,7 @@ function renderRunningStrip(data) {
     const tasks = running.filter(({ item }) => (item.agentId || 'user') === agentId);
     const isActiveAgent = tasks.length > 0 && agentId !== 'user';
     const iconAnimation = isActiveAgent
-      ? (agentId === 'kiro' ? ' floating' : ' spinning')
+      ? (agentId === 'kiro' || agentId === 'kiro-crew' ? ' floating' : ' spinning')
       : '';
     const chips = tasks.map(({ item }) => `
       <button type="button" class="running-chip" data-idx="${indexByTaskId.get(item.id)}" title="${escapeHtml(item.title)}">
