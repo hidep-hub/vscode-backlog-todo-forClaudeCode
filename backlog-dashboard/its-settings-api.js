@@ -17,7 +17,7 @@ function sendJson(res, status, body) {
  * @param {{config: object, credentialsPath: string, readRequestBody: (req) => Promise<object>, getGithubStatus: (prefix: string) => {configured: boolean}}} deps
  * @returns {(req, res) => boolean} 処理した場合true(未処理ならfalseを返し呼び出し側が続行する)
  */
-function createItsSettingsApi({ config, credentialsPath, readRequestBody, getGithubStatus }) {
+function createItsSettingsApi({ config, credentialsPath, readRequestBody, getGithubStatus, onChange = () => {} }) {
   function findProjectByPrefix(prefix) {
     return (config.projects || []).find(p => p.prefix === prefix);
   }
@@ -70,6 +70,7 @@ function createItsSettingsApi({ config, credentialsPath, readRequestBody, getGit
         const result = itsCredentials.saveSettings(credentialsPath, project.file, source, { projectUrl, token });
         if (result.success) {
           sendJson(res, 200, { ok: true });
+          onChange();
         } else {
           sendJson(res, 400, { error: result.error });
         }

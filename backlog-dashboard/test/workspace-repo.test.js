@@ -41,3 +41,21 @@ test('buildWorkspaceRepoMap omits workspaces without a repository URL', () => {
 
   assert.deepEqual(map, { 'with-repo': 'https://github.com/hidep-hub/example' });
 });
+
+test('buildWorkspaceRepoMap falls back to configured GitLab URLs and prefers local origin', () => {
+  const map = buildWorkspaceRepoMap([
+    { name: 'local', workspace: 'C:/work/local' },
+    { name: 'crew', workspace: 'C:/work/crew' },
+    { name: 'inbox', workspace: '' },
+  ], workspace => workspace.endsWith('local') ? 'https://github.com/hidep-hub/local' : '', project => ({
+    local: 'https://gitlab.example/local',
+    crew: 'https://gitlab.example/crew',
+    inbox: 'https://gitlab.example/inbox',
+  }[project.name] || ''));
+
+  assert.deepEqual(map, {
+    local: 'https://github.com/hidep-hub/local',
+    crew: 'https://gitlab.example/crew',
+    inbox: 'https://gitlab.example/inbox',
+  });
+});

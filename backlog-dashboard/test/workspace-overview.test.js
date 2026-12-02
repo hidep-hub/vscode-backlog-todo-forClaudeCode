@@ -15,6 +15,11 @@ test('BM-174: board data includes a workspace repository map', () => {
   assert.match(server, /workspaceRepoMapCache/);
 });
 
+test('BM-175: board data falls back to the configured GitLab project URL', () => {
+  assert.match(server, /itsCredentials\.getSettings\(ITS_CREDENTIALS_PATH, project\.file, 'gitlab'\)\.projectUrl/);
+  assert.match(server, /onChange: \(\) => broadcast\(buildBoard\(\)\)/);
+});
+
 test('BM-174: workspace overview renders the repository URL only when available', () => {
   assert.match(app, /data\.workspaceRepoMap/);
   assert.match(app, /workspace-overview-repo/);

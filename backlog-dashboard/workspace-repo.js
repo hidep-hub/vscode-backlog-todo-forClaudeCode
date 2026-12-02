@@ -41,11 +41,11 @@ function resolveWorkspaceRepoUrl(workspacePath, runGit = execFileSync, pathExist
  * Build the project display name -> repository URL map used by the board API.
  * Projects without a workspace or a resolvable origin are omitted.
  */
-function buildWorkspaceRepoMap(projects, resolve = resolveWorkspaceRepoUrl) {
+function buildWorkspaceRepoMap(projects, resolve = resolveWorkspaceRepoUrl, fallback = () => '') {
   const map = {};
   for (const project of projects || []) {
-    if (!project || !project.name || !project.workspace) continue;
-    const repoUrl = resolve(project.workspace);
+    if (!project || !project.name) continue;
+    const repoUrl = (project.workspace ? resolve(project.workspace) : '') || fallback(project);
     if (repoUrl) map[project.name] = repoUrl;
   }
   return map;
