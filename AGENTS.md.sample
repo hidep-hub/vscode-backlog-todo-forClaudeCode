@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.36.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.37.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -72,6 +72,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
   - **【BT-459, API 2.25.0】検索**: `GET /api/search?q=...&includeBody=true&workspace=<projects[].file>` — タイトル/ID/担当者はLIKE、`includeBody=true`で本文もFTS5(trigram、3文字以上)で検索し、`{results, bodySearchSkipped}`を返す。**`workspace`を付けるとそのワークスペースだけを対象にする**（省略時は従来どおり全ワークスペース横断。未登録の値は400 `unknown_workspace`）。UIの検索画面は選択中プロジェクトのみをデフォルト対象にし、「他のワークスペースも検索」で全体へ広げる。**【API 2.26.0】各resultに`category`（そのタスク自身の値）と`parentCategory`（親EPICの値）が付く**。カテゴリはEPIC/単発自身の値を使い、子タスクは親に従う（週報と同じ考え方）。UIはこれで「カテゴリ＞EPIC＞子タスク」にグループ化できる
   - **【BT-201, BT-240で親のstatus条件を撤廃】`GET /api/board`のDONE列には、完了した子タスクが親の完了/未完了に関わらず`parentId`/`parentTitle`付きの単独itemとしても混在する**（親側の`children`配列にも同じ子は残るため、両方から拾うとカウント二重になる点に注意。`parentId`があるitemは「親側で既にカウント済みの完了子タスクの個別表示」なので、集計時はスキップするか除外して扱うこと）
   - **【BM-174, API 2.36.0】ワークスペース情報**: `GET /api/board`のレスポンスに`workspaceRepoMap`（プロジェクト表示名→Gitの`origin` URL）が付く。ワークスペースがGit管理外、`origin`未設定、またはGit取得に失敗した場合はそのワークスペースをマップから省略する。SSH形式のoriginはHTTPS形式へ正規化する。画面のワークスペース概要欄では、概要・ローカルパス・リポジトリURLを表示し、URLが無い場合はURL行を表示しない
+  - **【BM-175, API 2.37.0】GitLab設定URLのフォールバック**: `workspaceRepoMap`は、ローカルワークスペースのGit `origin` URLを優先し、originを取得できない場合は`its-credentials.json`のワークスペース別GitLab `projectUrl`を使う。GitLab設定URLがあり、トークンが無い場合もURLは表示対象とする。GitLab設定の保存成功時はボードを再配信し、画面へ即時反映する。どちらのURLも無い場合はURL行を表示しない
   - 状態変更: `POST /api/update-status {taskId, newStatus, actor?}` — `newStatus`はcode値 `todo`/`ready`/`do`/`done` のいずれか（**日本語ラベルではない**）
   - 今日やる: `POST /api/toggle-today {taskId, value?, actor?}` — レスポンスキーは `pinned`。EPICを指定すると子タスクへ一括適用し、旧形式で親自身に残ったpinも解除する。応答の`affectedTaskIds`は操作対象のタスクID配列
   - 実行中: `POST /api/toggle-running {taskId, value?, actor?}`

@@ -24,6 +24,7 @@ const { createItsLinkApi } = require('./its-link-api');
 const { createRulesApi } = require('./rules-sync-api');
 const { createRecentCommitsApi } = require('./recent-commits-api');
 const { buildWorkspaceRepoMap, normalizeRepoOriginUrl } = require('./workspace-repo');
+const itsCredentials = require('./its-credentials');
 const { version: API_VERSION } = require('./package.json');
 
 // --- Config ---
@@ -763,11 +764,26 @@ function getWorkspaceMap() {
 let workspaceRepoMapCacheKey = '';
 let workspaceRepoMapCache = {};
 
+function getItsCredentialsMtime() {
+  try {
+    return fs.statSync(ITS_CREDENTIALS_PATH).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
 function getWorkspaceRepoMap() {
   const projects = config.projects || [];
-  const cacheKey = JSON.stringify(projects.map(p => ({ name: p.name || '', workspace: p.workspace || '' })));
+  const cacheKey = JSON.stringify({
+    projects: projects.map(p => ({ name: p.name || '', file: p.file || '', workspace: p.workspace || '' })),
+    itsCredentialsMtime: getItsCredentialsMtime(),
+  });
   if (cacheKey !== workspaceRepoMapCacheKey) {
-    workspaceRepoMapCache = buildWorkspaceRepoMap(projects);
+    workspaceRepoMapCache = buildWorkspaceRepoMap(
+      projects,
+      undefined,
+      project => itsCredentials.getSettings(ITS_CREDENTIALS_PATH, project.file, 'gitlab').projectUrl,
+    );
     workspaceRepoMapCacheKey = cacheKey;
   }
   return workspaceRepoMapCache;
@@ -850,6 +866,7 @@ const handleItsSettingsApi = createItsSettingsApi({
     const settings = getGithubSettings(prefix);
     return { configured: !!(settings.repoUrl && settings.hasToken) };
   },
+  onChange: () => broadcast(buildBoard()),
 });
 
 // エージェント運用ルールの同期状況の確認・同期API(BT-439。画面専用)。
