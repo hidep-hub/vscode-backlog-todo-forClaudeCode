@@ -23,6 +23,7 @@ const { createItsImportApi } = require('./its-import-api');
 const { createItsLinkApi } = require('./its-link-api');
 const { createRulesApi } = require('./rules-sync-api');
 const { createRecentCommitsApi } = require('./recent-commits-api');
+const { buildWorkspaceRepoMap, normalizeRepoOriginUrl } = require('./workspace-repo');
 const { version: API_VERSION } = require('./package.json');
 
 // --- Config ---
@@ -61,12 +62,7 @@ function resolveRepoOriginUrl() {
       encoding: 'utf8',
     }).trim();
     if (!output) return '';
-    let url = output.replace(/\.git$/, '');
-    const sshMatch = url.match(/^git@([^:]+):(.+)$/);
-    if (sshMatch) {
-      url = `https://${sshMatch[1]}/${sshMatch[2]}`;
-    }
-    return url;
+    return normalizeRepoOriginUrl(output);
   } catch (e) {
     console.error('[repo-origin-url] Failed to resolve:', e.message);
     return '';
@@ -733,6 +729,7 @@ function buildBoard(workspace = null) {
   return {
     ...dbBoard,
     workspaceMap: getWorkspaceMap(),
+    workspaceRepoMap: getWorkspaceRepoMap(),
     workspaceSummaryMap: getWorkspaceSummaryMap(),
     workspaceFilterMap: getWorkspaceFilterMap(),
     projectFileMap: getProjectFileMap(),
@@ -761,6 +758,19 @@ function getWorkspaceMap() {
     }
   }
   return map;
+}
+
+let workspaceRepoMapCacheKey = '';
+let workspaceRepoMapCache = {};
+
+function getWorkspaceRepoMap() {
+  const projects = config.projects || [];
+  const cacheKey = JSON.stringify(projects.map(p => ({ name: p.name || '', workspace: p.workspace || '' })));
+  if (cacheKey !== workspaceRepoMapCacheKey) {
+    workspaceRepoMapCache = buildWorkspaceRepoMap(projects);
+    workspaceRepoMapCacheKey = cacheKey;
+  }
+  return workspaceRepoMapCache;
 }
 
 // ワークスペース識別子 → プロジェクト表示名のマッピングを返す

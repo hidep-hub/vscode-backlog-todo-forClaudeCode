@@ -4800,9 +4800,13 @@ function renderWorkspaceSummary(data) {
   if (!currentFilter || !data.workspaceSummaryMap || !Object.prototype.hasOwnProperty.call(data.workspaceSummaryMap, currentFilter)) return;
   const summary = data.workspaceSummaryMap[currentFilter] || '';
   const workspacePath = (data.workspaceMap && data.workspaceMap[currentFilter]) || '';
+  const repoUrl = (data.workspaceRepoMap && data.workspaceRepoMap[currentFilter]) || '';
+  const repoHtml = repoUrl && /^https?:\/\//i.test(repoUrl)
+    ? `<a class="workspace-overview-repo" href="${escapeHtml(repoUrl)}" target="_blank" rel="noopener noreferrer" title="リポジトリを開く">${escapeHtml(repoUrl)}</a>`
+    : repoUrl ? `<span class="workspace-overview-repo" title="${escapeHtml(repoUrl)}">${escapeHtml(repoUrl)}</span>` : '';
   const overview = document.createElement('section');
   overview.className = 'workspace-overview';
-  overview.innerHTML = `<div class="workspace-overview-content"><span class="workspace-overview-label">${escapeHtml(currentFilter)}</span><button type="button" class="workspace-overview-edit-btn" title="ワークスペース概要を編集" aria-label="ワークスペース概要を編集"><span class="material-icon icon-edit"></span></button><span class="workspace-overview-text${summary ? '' : ' is-empty'}">${escapeHtml(summary || 'ワークスペースの概要を入力')}</span><span class="workspace-overview-path" title="ワークスペースの場所">${escapeHtml(workspacePath || 'ワークスペースの場所は未設定')}</span></div>`;
+  overview.innerHTML = `<div class="workspace-overview-content"><div class="workspace-overview-main"><span class="workspace-overview-label">${escapeHtml(currentFilter)}</span><button type="button" class="workspace-overview-edit-btn" title="ワークスペース概要を編集" aria-label="ワークスペース概要を編集"><span class="material-icon icon-edit"></span></button><span class="workspace-overview-text${summary ? '' : ' is-empty'}">${escapeHtml(summary || 'ワークスペースの概要を入力')}</span></div><div class="workspace-overview-details"><span class="workspace-overview-path" title="ワークスペースの場所">${escapeHtml(workspacePath || 'ワークスペースの場所は未設定')}</span>${repoHtml}</div></div>`;
   boardEl.appendChild(overview);
   overview.querySelector('.workspace-overview-edit-btn').addEventListener('click', () => startWorkspaceSummaryEdit(overview, currentFilter, summary));
 }
