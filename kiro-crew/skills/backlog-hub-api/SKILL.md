@@ -12,7 +12,7 @@ KIRO-CREW（Linux 上）から、PC の backlog-dashboard のタスクを整理�
 ## 先に読むこと
 - 核のルール `/home/username/.kiro/steering/kiro-crew-backlog-rules.md`（`BASE`、`actor`、送信のしかた、起票、DONE の決まり）。ここには書き直さない。
 - 無人のセッション（定期ジョブなど）では、何も呼ばない。核のルールの「適用範囲」に従う。
-- 対応する API 版: 2.37.0（2026-12-04 に `/api/health` で確認）。
+- 対応する API 版: 2.40.0（2026-12-19 に `/api/health` で確認。2.37.0 からの変更は、このスキルの手順に影響しないことを確認済み）。
 
 ## 共通の作法
 - `BASE=http://localhost:3333`。POST は `curl -sS -X POST "$BASE/api/..." -H 'Content-Type: application/json' --data-raw '{...}'`。本文の中に `'` を入れない。
