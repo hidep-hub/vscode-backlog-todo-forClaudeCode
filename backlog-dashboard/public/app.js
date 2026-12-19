@@ -198,6 +198,21 @@ function columnSortSelectHtml(colId) {
   return `<select class="column-sort-select" data-col-id="${colId}" aria-label="${colId}の表示順">${options}</select>`;
 }
 
+// BT-508: 列ごとの「カード表示/リスト表示」。ブラウザへ列ごとに保存し、既定はカード。
+// 完了列(compact)は専用のリスト表示を従来どおり使うため、この切替の対象にしない。
+const COLUMN_VIEW_KEY_PREFIX = 'colView_';
+
+function columnViewMode(colId) {
+  return localStorage.getItem(COLUMN_VIEW_KEY_PREFIX + colId) === 'list' ? 'list' : 'card';
+}
+
+function columnViewToggleHtml(colId, label) {
+  const current = columnViewMode(colId);
+  const btn = (mode, icon, text) =>
+    `<button type="button" class="column-view-btn${current === mode ? ' is-active' : ''}" data-col-id="${escapeHtml(colId)}" data-view="${mode}" title="${escapeHtml(label)}を${text}で表示" aria-label="${escapeHtml(label)}を${text}で表示" aria-pressed="${current === mode}"><span class="material-icon ${icon}" aria-hidden="true"></span></button>`;
+  return `<span class="column-view-toggle">${btn('card', 'icon-view-grid', 'カード')}${btn('list', 'icon-view-list', 'リスト')}</span>`;
+}
+
 // BM-012: 週次計画ビューの列は、メインボードの列ID('todo'/'do'等)と同名のバケットIDを
 // 持つため、保存キーを別名にして混線を避ける（列内ソート状態を共有しない）。
 function planColumnSortMode(bucketId) {
@@ -4209,6 +4224,8 @@ function renderBoard(data) {
   function buildBoardColumn(col, laneKey) {
     const fields = col.visibleFields || ['id', 'title', 'badge', 'project', 'category', 'completedDate'];
     const isCompact = col.compact || false;
+    // BT-508: 完了列以外は、列ごとにカード/リストを切り替えられる(リストは通常カードをCSSで1行に組み替える)
+    const isListView = !isCompact && columnViewMode(col.id) === 'list';
 
     // フィルタ適用
     let items = col.items;
@@ -4263,7 +4280,7 @@ function renderBoard(data) {
     }
 
     const colEl = document.createElement('div');
-    colEl.className = 'column' + (isCompact ? ' column-compact' : '') + (col.id === 'done' ? ' column-done' : '');
+    colEl.className = 'column' + (isCompact ? ' column-compact' : '') + (isListView ? ' column-list' : '') + (col.id === 'done' ? ' column-done' : '');
     // BM-049: レーン表示中は同じcol.idが複数回出現するため、id重複(無効なDOM)を避けて
     // narrow-rail-target-*のidは一枚ボード表示時のみ付与する(narrow railもレーン表示中は無効化する)。
     if (laneKey === null) {
@@ -4301,6 +4318,7 @@ function renderBoard(data) {
         <div class="column-header-right">
           ${columnVisibilityButtonHtml}
           ${doneTodayToggleHtml}
+          ${!isCompact ? columnViewToggleHtml(col.id, col.label) : ''}
           ${!isCompact ? columnSortSelectHtml(col.id) : ''}
           ${countAreaHtml}
           <button class="add-task-btn" data-col-id="${col.id}" data-col-status="${col.match[0]}" data-lane="${escapeHtml(laneKey || '')}" title="${isCompact ? '完了済みタスクを追加' : 'タスク追加'}">+</button>
@@ -4383,7 +4401,9 @@ function renderBoard(data) {
       const childTitleChip = (!isEpic && item.parentId && !isCompact) ? CHILD_TITLE_CHIP_HTML : '';
 
       const idHtml = id ? `<div class="card-id">${spinnerHtml}${epicIcon}${parentEpicLinkHtml}<span>${id}</span>${originIcon}</div>` : (originIcon || epicIcon ? `<div class="card-id">${spinnerHtml}${epicIcon}${originIcon}</div>` : '');
-      const titleHtml = showField('title') ? `<div class="card-title">${epicTitleChip}${singleTitleChip}${childTitleChip}${escapeHtml(item.title)}</div>` : '';
+      // BT-508: リスト表示はタイトルが1行で省略されるため、全文をツールチップで見られるようにする
+      const titleAttr = isListView ? ` title="${escapeHtml(item.title)}"` : '';
+      const titleHtml = showField('title') ? `<div class="card-title"${titleAttr}>${epicTitleChip}${singleTitleChip}${childTitleChip}${escapeHtml(item.title)}</div>` : '';
       // BM-111: ワークスペースを1つに絞っているとき(currentFilterが非空)は全カード同じ値になり
       // 情報量がゼロなので出さない(Plan Board側のwsBadge/BM-012と同じ考え方)。
       // レーン表示中(laneKey!==null)はレーン見出しに既にワークスペース名が出ているため、
@@ -4656,6 +4676,18 @@ function renderBoard(data) {
       e.stopPropagation();
       doneTodayOnly = !doneTodayOnly;
       localStorage.setItem('doneTodayOnly', doneTodayOnly);
+      renderBoard(lastBoardData);
+    });
+  });
+
+  // BT-508: 列ごとのカード/リスト切替
+  boardEl.querySelectorAll('.column-view-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const colId = btn.dataset.colId;
+      const view = btn.dataset.view === 'list' ? 'list' : 'card';
+      if (columnViewMode(colId) === view) return;
+      localStorage.setItem(COLUMN_VIEW_KEY_PREFIX + colId, view);
       renderBoard(lastBoardData);
     });
   });
@@ -6360,7 +6392,7 @@ function setupDropZone(bodyEl, colId, colMatch, laneKey = null) {
     e.dataTransfer.dropEffect = 'move';
 
     // 同一カラムでも別カラムでもドロップ位置インジケータを表示
-    const target = getDropTarget(bodyEl, e.clientY);
+    const target = getDropTarget(bodyEl, e.clientX, e.clientY);
     lastDropTarget = target; // 記憶
     clearDropIndicators(bodyEl);
     if (target.card) {
@@ -6442,16 +6474,13 @@ function setupDropZone(bodyEl, colId, colMatch, laneKey = null) {
   });
 }
 
-function getDropTarget(bodyEl, clientY) {
-  const cards = Array.from(bodyEl.querySelectorAll('.card[data-task-id]'));
-  for (const card of cards) {
-    if (card.classList.contains('card-dragging')) continue;
-    const rect = card.getBoundingClientRect();
-    const midY = rect.top + rect.height / 2;
-    if (clientY < midY) return { card, position: 'above' };
-  }
-  const lastCard = cards.filter(c => !c.classList.contains('card-dragging')).pop();
-  return lastCard ? { card: lastCard, position: 'below' } : { card: null, position: 'below' };
+// BT-507: 幅狭時は列の中が正方形タイルのグリッドになるため、縦だけでなく横の位置も見て挿入位置を決める
+function getDropTarget(bodyEl, clientX, clientY) {
+  const cards = Array.from(bodyEl.querySelectorAll('.card[data-task-id]'))
+    .filter(c => !c.classList.contains('card-dragging'));
+  const isGrid = getComputedStyle(bodyEl).display === 'grid';
+  const picked = tileDropLogic.pickDropTarget(cards.map(c => c.getBoundingClientRect()), clientX, clientY, isGrid);
+  return picked ? { card: cards[picked.index], position: picked.position } : { card: null, position: 'below' };
 }
 
 function clearDropIndicators(bodyEl) {
@@ -7533,6 +7562,24 @@ function updateBoardColumnResponsive() {
   root.classList.toggle('board-few-columns-narrow', flatNarrowFew);
   root.classList.toggle('board-three-columns-narrow', flatNarrowThree);
   root.classList.toggle('board-four-columns-narrow', flatNarrowFour);
+  updateBoardColumnsStacked();
+}
+
+// BT-507: 列が縦に積まれている時(.board-columnsが縦方向のflex)は、各列の中を正方形タイルのグリッドにする。
+// 縦積みの条件(画面幅800px以下・2ペイン・横並び維持モードの除外)は上のCSSが決めるため、
+// ここでは決まった結果(flex-direction)を見て列に目印のクラスを付ける。
+// タイルはタイトルが「…」で省略されるため、積まれている間だけ全文をツールチップで見られるようにする。
+function updateBoardColumnsStacked() {
+  boardEl.querySelectorAll('.board-columns').forEach(columns => {
+    const stacked = getComputedStyle(columns).flexDirection === 'column';
+    if (columns.classList.contains('columns-stacked') === stacked) return;
+    columns.classList.toggle('columns-stacked', stacked);
+    // リスト表示の列のタイトルには、描画時に全文のツールチップを付けているので触らない
+    columns.querySelectorAll(':scope > .column:not(.column-compact):not(.column-list) .card-title').forEach(title => {
+      if (stacked) title.setAttribute('title', title.textContent.trim());
+      else title.removeAttribute('title');
+    });
+  });
 }
 
 // 分割中にボード側が狭くなった時は、画面幅800px以下と同じ縦積みレイアウトに切り替える。

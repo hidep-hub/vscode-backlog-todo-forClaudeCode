@@ -40,6 +40,8 @@
 .material-icon.icon-lock-open     { -webkit-mask-image: url('icons/lock_open.svg'); mask-image: url('icons/lock_open.svg'); }
 .material-icon.icon-stacks        { -webkit-mask-image: url('icons/stacks.svg'); mask-image: url('icons/stacks.svg'); }
 .material-icon.icon-visibility    { -webkit-mask-image: url('icons/visibility.svg'); mask-image: url('icons/visibility.svg'); }
+.material-icon.icon-view-grid     { -webkit-mask-image: url('icons/view-grid.svg'); mask-image: url('icons/view-grid.svg'); }
+.material-icon.icon-view-list     { -webkit-mask-image: url('icons/view-list.svg'); mask-image: url('icons/view-list.svg'); }
 .material-icon.icon-note          { -webkit-mask-image: url('icons/note.svg'); mask-image: url('icons/note.svg'); }
 .material-icon.icon-sticky-note   { -webkit-mask-image: url('icons/sticky_note_2.svg'); mask-image: url('icons/sticky_note_2.svg'); }
 .material-icon.icon-content-copy  { -webkit-mask-image: url('icons/content_copy.svg'); mask-image: url('icons/content_copy.svg'); }
@@ -10098,4 +10100,381 @@ body.is-home #board-lane-mode-btn {
   .home-stats-meta { flex: 1 1 130px; }
   .home-side-btn { flex: 1 1 150px; }
   .home-cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+}
+
+/* --- BT-507: 幅狭時(列が縦に積まれる時)の正方形タイル表示 ---
+   app.jsのupdateBoardColumnsStacked()が、.board-columnsが縦並びの時だけ .columns-stacked を付ける。
+   縦積みの条件(画面幅800px以下・2ペイン・3列/1〜2列/4列の横並び維持)は既存のCSSが決めるので、ここでは決まった結果にだけ従う。
+   完了列(.column-compact)は従来のリスト表示のまま。
+   タイルの中身: 上段=ID・EPICの完了数(n/n)、中段=タイトル(折り返し最大4行、超えたら…)、下段=カテゴリ・期日・タグ(色ドット)。
+   ホバーのボタン類、GitHub/Redmine/GitLabのバッジ、成果物、最新コメントは出さない(詳細モーダルで見る)。 */
+.board-columns.columns-stacked > .column:not(.column-compact) {
+  flex: 0 0 auto;
+}
+
+/* 縦積みのリスト表示の列も、列の高さは中身に合わせる(ボード全体でスクロール) */
+.board-columns.columns-stacked > .column-list > .column-body {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) > .column-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+  padding: 6px;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card {
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* EPICの「重なったカード」表現は、タイルでは隣と重なるので外す(左の青線・タイトル先頭のチップ・n/nで見分ける) */
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-epic:not(.card-drop-parent) {
+  box-shadow: none;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-drop-parent {
+  box-shadow: inset 0 0 0 3px #32a852;
+}
+
+/* 上段: ID(と実行中スピナー)。EPICのn/nは右上へ重ねる */
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-id {
+  --fs-id: 0.52rem;
+  font-size: 0.52rem;
+  margin: 0;
+  gap: 2px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-id .running-spinner {
+  width: 7px;
+  height: 7px;
+  border-width: 1.5px;
+  margin-right: 1px;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-id .origin-mark,
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .single-title-chip,
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .child-title-chip {
+  display: none;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-corner {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  margin: 0;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-corner-btns {
+  display: none;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-corner > .card-badge {
+  font-size: 0.5rem;
+  margin: 0;
+  box-shadow: none;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-corner > .card-badge .badge-num,
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-corner > .card-badge .badge-den {
+  padding: 1px 3px;
+}
+
+/* 中段: タイトルは小さく折り返し、4行を超えたら省略する(全文はツールチップ) */
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-title {
+  --fs-title: 0.6rem;
+  font-size: 0.6rem;
+  line-height: 1.22;
+  margin: 0;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow-wrap: anywhere;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .epic-title-chip {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.25em;
+}
+
+/* 下段: カテゴリ・期日・タグ(色ドット) */
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-meta {
+  margin-top: auto;
+  gap: 2px 3px;
+  align-items: center;
+  min-width: 0;
+  max-height: 2.6em;
+  overflow: hidden;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-meta > .card-tag:not(.due-badge),
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-comment,
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-actions,
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .today-pin-btn,
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-meta .category-badge.tag-chip-dim {
+  display: none;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-tag.due-badge {
+  --fs-tag: 0.5rem;
+  font-size: 0.5rem;
+  padding: 0 3px;
+  gap: 1px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-tag.due-badge .material-icon {
+  width: 0.9em;
+  height: 0.9em;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-meta .category-badge.tag-chip-sm {
+  font-size: 0.5rem;
+  padding: 0 0.4em 0 0.3em;
+  padding-right: calc(var(--flag-cut) + 0.2em);
+  max-width: 100%;
+  line-height: 1.4;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-meta .category-badge .material-icon {
+  display: none;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-tags {
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* タグは名前を出さず、色ドットだけにする(名前はツールチップ)。「+N」だけは文字のまま */
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-tags .tag-chip-sm:not(.tag-chip-more) {
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+  line-height: 0;
+  overflow: hidden;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-tags .tag-chip-sm:not(.tag-chip-more) > * {
+  display: none;
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-tags .tag-chip-more {
+  font-size: 0.5rem;
+  padding: 0 2px;
+  line-height: 1.2;
+}
+
+/* ドラッグ中の挿入位置の線は、グリッドでは上下ではなくタイルの左右に出す */
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-drop-above {
+  border-top: 0;
+  margin-top: 0;
+  box-shadow: -4px 0 0 0 var(--accent);
+}
+
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list) .card-drop-below {
+  border-bottom: 0;
+  margin-bottom: 0;
+  box-shadow: 4px 0 0 0 var(--accent);
+}
+
+/* --- BT-508: 列ごとのカード/リスト切替 ---
+   ヘッダーの[カード|リスト]ボタン(.column-view-toggle)で、完了列以外の各列を切り替える。
+   リストは通常カードの要素をCSSで1行に組み替える(データ項目はカード表示と同じ)。
+   1行の中身: ID・タイトル(1行、長いと…。全文はツールチップ)・カテゴリ・タグ(色ドット)・期日・EPICのn/n。EPICはタイトル先頭のEPICチップで見分ける。
+   ホバーのボタン類、GitHub/Redmine/GitLabのバッジ、最新コメント、今日ピンは出さない(BT-507のタイルと同じ割り切り)。 */
+.column-view-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.column-view-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: var(--card);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.column-view-btn:hover:not(.is-active),
+.column-view-btn:focus-visible:not(.is-active) {
+  color: var(--text);
+  background: var(--card-hover);
+  outline: 0;
+}
+
+.column-view-btn.is-active {
+  background: var(--accent);
+  color: #fff;
+  cursor: default;
+}
+
+.column-view-btn .material-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.column-list {
+  container-type: inline-size;
+}
+
+.column-list > .column-body {
+  gap: 3px;
+  padding: 6px;
+}
+
+.column-list .card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 8px;
+}
+
+/* EPICの「重なったカード」表現は、行では隣と重なるので外す(左の青線・タイトル先頭のチップ・n/nで見分ける) */
+.column-list .card-epic:not(.card-drop-parent) {
+  box-shadow: none;
+}
+
+.column-list .card-epic.card-drop-parent {
+  box-shadow: inset 0 0 0 3px #32a852;
+}
+
+.column-list .card-id {
+  --fs-id: 0.64rem;
+  flex: 0 0 auto;
+  margin: 0;
+  gap: 3px;
+  font-size: 0.64rem;
+  white-space: nowrap;
+}
+
+.column-list .card-id .running-spinner {
+  width: 8px;
+  height: 8px;
+  border-width: 1.5px;
+  margin-right: 1px;
+}
+
+.column-list .card-id .origin-mark,
+.column-list .single-title-chip,
+.column-list .child-title-chip {
+  display: none;
+}
+
+.column-list .card-title {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-size: calc(var(--fs-title, 0.82rem) * 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.column-list .epic-title-chip {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.column-list .card-meta {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+.column-list .card-meta > .card-tag:not(.due-badge),
+.column-list .card-meta .category-badge.tag-chip-dim,
+.column-list .card-comment,
+.column-list .card-actions,
+.column-list .today-pin-btn {
+  display: none;
+}
+
+.column-list .card-tag.due-badge {
+  white-space: nowrap;
+}
+
+.column-list .card-meta .category-badge.tag-chip-sm {
+  max-width: 7em;
+  white-space: nowrap;
+}
+
+.column-list .card-meta .category-badge .tag-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.column-list .card-tags {
+  flex-wrap: nowrap;
+}
+
+/* タグは名前を出さず、色ドットだけにする(名前はツールチップ)。「+N」だけは文字のまま */
+.column-list .card-tags .tag-chip-sm:not(.tag-chip-more) {
+  width: 8px;
+  height: 8px;
+  min-width: 8px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+  line-height: 0;
+  overflow: hidden;
+}
+
+.column-list .card-tags .tag-chip-sm:not(.tag-chip-more) > * {
+  display: none;
+}
+
+.column-list .card-corner {
+  position: static;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.column-list .card-corner-btns {
+  display: none;
+}
+
+.column-list .card-corner > .card-badge {
+  margin: 0;
+  box-shadow: none;
+}
+
+/* 列が狭い時(2列表示の狭い幅・3列の横並び維持など)は、カテゴリを隠してタイトルの幅を確保する */
+@container (max-width: 250px) {
+  .column-list .card-meta .category-badge {
+    display: none;
+  }
 }
