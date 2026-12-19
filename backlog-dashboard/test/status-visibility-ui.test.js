@@ -14,7 +14,7 @@ const icon = fs.readFileSync(path.join(publicDir, 'icons', 'visibility.svg'), 'u
 test('BM-173: 表示設定はワークスペース側、列順は全体設定側に分かれている', () => {
   assert.match(html, /settings-column-visibility-group/);
   assert.match(html, /settings-column-visibility/);
-  assert.match(html, /このワークスペースだけに保存されます/);
+  assert.match(html, /このワークスペースのみ保存/);
   assert.match(html, /メインボードの列の並び（全体共通）/);
   assert.match(app, /dashboard\.statusVisibility\./);
   assert.match(app, /projectFileMap/);
