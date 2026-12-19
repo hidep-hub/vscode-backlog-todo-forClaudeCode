@@ -9282,6 +9282,62 @@ html[data-board-compact] .column-compact {
     max-width: none;
   }
 
+  /* BT-501: 1〜2列表示(列を非表示にした時)は、列の最小幅160pxで収まる400px超まで横並びを維持する。
+     400px以下は上の縦積みレイアウトへ戻す。 */
+  html.board-few-columns-narrow .narrow-rail {
+    display: none;
+  }
+
+  html[data-board-compact] .board.board-few-columns-narrow,
+  .board.board-few-columns-narrow {
+    overflow-y: auto;
+    padding-left: 16px;
+  }
+
+  html[data-board-compact] .board.board-few-columns-narrow > .board-columns,
+  .board.board-few-columns-narrow > .board-columns {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  html[data-board-compact] .board.board-few-columns-narrow > .board-columns > .column,
+  .board.board-few-columns-narrow > .board-columns > .column {
+    flex: 1 1 0;
+    min-width: 160px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.board-few-columns-narrow > .board-columns > .column-compact,
+  .board.board-few-columns-narrow > .board-columns > .column-compact {
+    min-width: 150px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-few-columns-narrow .board-columns,
+  .board.lane-mode-active .board-lane.board-lane-few-columns-narrow .board-columns {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-few-columns-narrow .column,
+  .board.lane-mode-active .board-lane.board-lane-few-columns-narrow .column {
+    flex: 1 1 0;
+    min-width: 160px;
+    max-width: none;
+  }
+
+  html[data-board-compact] .board.lane-mode-active .board-lane.board-lane-few-columns-narrow .column-compact,
+  .board.lane-mode-active .board-lane.board-lane-few-columns-narrow .column-compact {
+    min-width: 150px;
+    max-width: none;
+  }
+
   /* 4列表示は700px超まで横並びを維持し、通常列160px・完了列140pxで収める。 */
   html.board-four-columns-narrow .narrow-rail {
     display: none;
@@ -9337,7 +9393,11 @@ html[data-board-compact] .column-compact {
     max-width: none;
   }
 
-  /* BT-501: 3列/4列の横並びを維持する幅では、非表示列の帯も縦帯のままにする */
+  /* BT-501: 1〜4列の横並びを維持する幅では、非表示列の帯も縦帯のままにする */
+  html[data-board-compact] .board.board-few-columns-narrow .hidden-column-dock,
+  html[data-board-compact] .board.lane-mode-active .board-lane-few-columns-narrow .hidden-column-dock,
+  .board.board-few-columns-narrow .hidden-column-dock,
+  .board.lane-mode-active .board-lane-few-columns-narrow .hidden-column-dock,
   html[data-board-compact] .board.board-three-columns-narrow .hidden-column-dock,
   html[data-board-compact] .board.board-four-columns-narrow .hidden-column-dock,
   html[data-board-compact] .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-dock,
@@ -9350,6 +9410,10 @@ html[data-board-compact] .column-compact {
     flex-direction: column;
   }
 
+  html[data-board-compact] .board.board-few-columns-narrow .hidden-column-strip,
+  html[data-board-compact] .board.lane-mode-active .board-lane-few-columns-narrow .hidden-column-strip,
+  .board.board-few-columns-narrow .hidden-column-strip,
+  .board.lane-mode-active .board-lane-few-columns-narrow .hidden-column-strip,
   html[data-board-compact] .board.board-three-columns-narrow .hidden-column-strip,
   html[data-board-compact] .board.board-four-columns-narrow .hidden-column-strip,
   html[data-board-compact] .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-strip,
@@ -9363,6 +9427,10 @@ html[data-board-compact] .column-compact {
     flex-direction: column;
   }
 
+  html[data-board-compact] .board.board-few-columns-narrow .hidden-column-strip-label,
+  html[data-board-compact] .board.lane-mode-active .board-lane-few-columns-narrow .hidden-column-strip-label,
+  .board.board-few-columns-narrow .hidden-column-strip-label,
+  .board.lane-mode-active .board-lane-few-columns-narrow .hidden-column-strip-label,
   html[data-board-compact] .board.board-three-columns-narrow .hidden-column-strip-label,
   html[data-board-compact] .board.board-four-columns-narrow .hidden-column-strip-label,
   html[data-board-compact] .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-strip-label,
