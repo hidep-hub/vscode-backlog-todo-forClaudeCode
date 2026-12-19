@@ -7392,29 +7392,36 @@ function isDetailDockAllowed() {
 }
 
 // 3列表示は4列表示より狭い幅まで、4列表示も少しだけ狭い幅まで横並びを維持する。
+// BT-501: 1〜2列表示(列を非表示にした時)は、列の最小幅160pxで収まる幅まで横並びを維持する。
+const FEW_COLUMN_STACK_WIDTH = 400;
 const THREE_COLUMN_STACK_WIDTH = 560;
 const FOUR_COLUMN_STACK_WIDTH = 700;
 
 function updateBoardColumnResponsive() {
   const width = boardEl.clientWidth;
+  const keepFewColumns = width > FEW_COLUMN_STACK_WIDTH && width <= 800;
   const keepThreeColumns = width > THREE_COLUMN_STACK_WIDTH && width <= 800;
   const keepFourColumns = width > FOUR_COLUMN_STACK_WIDTH && width <= 800;
   const root = document.documentElement;
   const directColumns = [...boardEl.children].find(el => el.classList.contains('board-columns'));
   // BT-501: 非表示列の帯(.hidden-column-dock)は列ではないため、列数には数えない
   const flatColumnCount = directColumns ? directColumns.querySelectorAll(':scope > .column').length : 0;
+  const flatNarrowFew = (flatColumnCount === 1 || flatColumnCount === 2) && keepFewColumns;
   const flatNarrowThree = flatColumnCount === 3 && keepThreeColumns;
   const flatNarrowFour = flatColumnCount === 4 && keepFourColumns;
+  boardEl.classList.toggle('board-few-columns-narrow', flatNarrowFew);
   boardEl.classList.toggle('board-three-columns-narrow', flatNarrowThree);
   boardEl.classList.toggle('board-four-columns-narrow', flatNarrowFour);
 
   boardEl.querySelectorAll('.board-lane').forEach(lane => {
     const columns = lane.querySelector(':scope > .board-lane-body > .board-columns');
     const count = columns ? columns.querySelectorAll(':scope > .column').length : 0;
+    lane.classList.toggle('board-lane-few-columns-narrow', (count === 1 || count === 2) && keepFewColumns);
     lane.classList.toggle('board-lane-three-columns-narrow', count === 3 && keepThreeColumns);
     lane.classList.toggle('board-lane-four-columns-narrow', count === 4 && keepFourColumns);
   });
   // レーン表示では4列レーンのナビゲーションも必要なため、狭幅レールは残す。
+  root.classList.toggle('board-few-columns-narrow', flatNarrowFew);
   root.classList.toggle('board-three-columns-narrow', flatNarrowThree);
   root.classList.toggle('board-four-columns-narrow', flatNarrowFour);
 }

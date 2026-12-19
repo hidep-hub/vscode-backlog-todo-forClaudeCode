@@ -107,3 +107,16 @@ test('BT-501: メニューは既存のトグルを共有し、すべて表示・
   assert.match(app, /const lastOne = visible && visibleCount <= 1;/);
   assert.match(app, /e\.key === 'Escape' && columnVisibilityMenuEl/);
 });
+
+test('BT-501: 1〜2列表示も、列の最小幅で収まる幅(400px超)まで横並びを維持する', () => {
+  assert.match(app, /FEW_COLUMN_STACK_WIDTH = 400/);
+  assert.match(app, /keepFewColumns = width > FEW_COLUMN_STACK_WIDTH && width <= 800/);
+  assert.match(app, /\(flatColumnCount === 1 \|\| flatColumnCount === 2\) && keepFewColumns/);
+  assert.match(app, /board-few-columns-narrow/);
+  assert.match(app, /board-lane-few-columns-narrow/);
+  assert.match(css, /html\.board-few-columns-narrow \.narrow-rail\s*\{\s*display: none;/);
+  assert.match(css, /\.board\.board-few-columns-narrow[\s\S]*?min-width: 160px/);
+  assert.match(css, /\.board\.lane-mode-active \.board-lane\.board-lane-few-columns-narrow \.board-columns/);
+  // 横並びを維持する間は、非表示列の帯も縦帯のままにする
+  assert.match(css, /\.board\.board-few-columns-narrow \.hidden-column-dock/);
+});
