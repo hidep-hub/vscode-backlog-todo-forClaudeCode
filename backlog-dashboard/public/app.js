@@ -3492,6 +3492,44 @@ function visibleColumnsForBoard(data, laneKey) {
   return visible.length > 0 ? visible : data.columns.slice(0, 1);
 }
 
+// BT-501: 非表示にした列を、ボード右端の細い帯(ドック)として残す。クリックで設定画面を開かずに復活できる。
+// ワークスペースが特定できない(All Projectsの横断ボード)時は非表示列が存在しないため、何も出さない。
+function hiddenColumnsForBoard(data, laneKey) {
+  const workspace = laneKey !== null ? laneKey : currentFilter;
+  if (!workspace) return [];
+  const shown = new Set(visibleColumnsForBoard(data, laneKey).map(col => col.id));
+  return data.columns.filter(col => !shown.has(col.id));
+}
+
+function buildHiddenColumnDock(data, laneKey) {
+  const hiddenCols = hiddenColumnsForBoard(data, laneKey);
+  if (hiddenCols.length === 0) return null;
+  const workspace = laneKey !== null ? laneKey : currentFilter;
+  const counts = wsFilterCounts[workspace] || {};
+  const dock = document.createElement('div');
+  dock.className = 'hidden-column-dock';
+  for (const col of hiddenCols) {
+    const count = counts[col.match && col.match[0]];
+    const label = col.label || col.id;
+    const countHtml = typeof count === 'number' ? `<span class="hidden-column-strip-count">${count}</span>` : '';
+    const title = `${label}を表示`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'hidden-column-strip';
+    btn.dataset.colId = col.id;
+    btn.dataset.workspace = workspace;
+    btn.title = title;
+    btn.setAttribute('aria-label', typeof count === 'number' ? `${title}（${count}件）` : title);
+    btn.innerHTML = `<span class="material-icon icon-visibility hidden-column-strip-eye" aria-hidden="true"></span><span class="hidden-column-strip-label">${escapeHtml(label)}</span>${countHtml}`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleStatusColumnVisibility(btn.dataset.workspace, btn.dataset.colId);
+    });
+    dock.appendChild(btn);
+  }
+  return dock;
+}
+
 function setColumnVisibilityStatus(text) {
   if (columnVisibilityStatusEl) columnVisibilityStatusEl.textContent = text;
 }
@@ -4437,6 +4475,8 @@ function renderBoard(data) {
         for (const col of visibleColumnsForBoard(data, laneKey)) {
           laneColumnsEl.appendChild(buildBoardColumn(col, laneKey));
         }
+        const laneDock = buildHiddenColumnDock(data, laneKey);
+        if (laneDock) laneColumnsEl.appendChild(laneDock);
         laneBody.appendChild(laneColumnsEl);
         laneEl.appendChild(laneBody);
       }
@@ -4449,6 +4489,8 @@ function renderBoard(data) {
     for (const col of visibleColumnsForBoard(data, null)) {
       boardColumnsEl.appendChild(buildBoardColumn(col, null));
     }
+    const boardDock = buildHiddenColumnDock(data, null);
+    if (boardDock) boardColumnsEl.appendChild(boardDock);
   }
 
   updateBoardColumnResponsive();
@@ -7244,7 +7286,8 @@ function updateBoardColumnResponsive() {
   const keepFourColumns = width > FOUR_COLUMN_STACK_WIDTH && width <= 800;
   const root = document.documentElement;
   const directColumns = [...boardEl.children].find(el => el.classList.contains('board-columns'));
-  const flatColumnCount = directColumns ? directColumns.children.length : 0;
+  // BT-501: 非表示列の帯(.hidden-column-dock)は列ではないため、列数には数えない
+  const flatColumnCount = directColumns ? directColumns.querySelectorAll(':scope > .column').length : 0;
   const flatNarrowThree = flatColumnCount === 3 && keepThreeColumns;
   const flatNarrowFour = flatColumnCount === 4 && keepFourColumns;
   boardEl.classList.toggle('board-three-columns-narrow', flatNarrowThree);
@@ -7252,7 +7295,7 @@ function updateBoardColumnResponsive() {
 
   boardEl.querySelectorAll('.board-lane').forEach(lane => {
     const columns = lane.querySelector(':scope > .board-lane-body > .board-columns');
-    const count = columns ? columns.children.length : 0;
+    const count = columns ? columns.querySelectorAll(':scope > .column').length : 0;
     lane.classList.toggle('board-lane-three-columns-narrow', count === 3 && keepThreeColumns);
     lane.classList.toggle('board-lane-four-columns-narrow', count === 4 && keepFourColumns);
   });

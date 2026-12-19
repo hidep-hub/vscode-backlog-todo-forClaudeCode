@@ -63,3 +63,25 @@ test('BM-173: 最低1列を表示し、ボード表示にも設定を反映す�
   assert.match(app, /visibleColumnsForBoard\(data, null\)/);
   assert.match(app, /return visible\.length > 0 \? visible : data\.columns\.slice\(0, 1\)/);
 });
+
+test('BT-501: 非表示にした列は右端の帯として残り、クリックで設定画面なしに復活できる', () => {
+  assert.match(app, /function hiddenColumnsForBoard\(data, laneKey\)/);
+  assert.match(app, /function buildHiddenColumnDock\(data, laneKey\)/);
+  // 一枚ボードとレーン表示の両方に帯を付ける
+  assert.match(app, /buildHiddenColumnDock\(data, laneKey\)/);
+  assert.match(app, /buildHiddenColumnDock\(data, null\)/);
+  // クリックは既存のトグルを使う（保存先・最低1列の制約を共有する）
+  assert.match(app, /hidden-column-strip/);
+  assert.match(app, /toggleStatusColumnVisibility\(btn\.dataset\.workspace, btn\.dataset\.colId\)/);
+  // ワークスペースが特定できないAll Projects横断では何も出さない
+  assert.match(app, /if \(!workspace\) return \[\];/);
+  assert.match(css, /\.hidden-column-dock\s*\{/);
+  assert.match(css, /\.hidden-column-strip-label\s*\{[^}]*writing-mode: vertical-rl/);
+});
+
+test('BT-501: 帯は列数に数えず、縦積みでは横長バーに切り替わる', () => {
+  assert.match(app, /querySelectorAll\(':scope > \.column'\)\.length/);
+  assert.doesNotMatch(app, /directColumns\.children\.length/);
+  assert.match(css, /html\[data-board-compact\] \.hidden-column-dock\s*\{/);
+  assert.match(css, /\.board\.board-four-columns-narrow \.hidden-column-dock/);
+});

@@ -1639,6 +1639,62 @@ body {
   overflow-x: auto;
 }
 
+/* --- BT-501: 非表示にした列の帯(ドック) ---
+   非表示の列をボード右端に細い縦帯として残し、クリックで設定画面を開かずに復活できるようにする。
+   列(.column)ではないため、app.jsの列数判定(updateBoardColumnResponsive)には数えない。 */
+.hidden-column-dock {
+  flex: 0 0 auto;
+  width: 34px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--col-gap);
+}
+
+.hidden-column-strip {
+  flex: 1 1 0;
+  min-height: 96px;
+  padding: 8px 0;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.hidden-column-strip:hover,
+.hidden-column-strip:focus-visible {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--drop-highlight);
+  outline: 0;
+}
+
+.hidden-column-strip-eye {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+}
+
+.hidden-column-strip-label {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.hidden-column-strip-count {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--btn-neutral-bg);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
 /* --- Workspace overview (BT-311) --- */
 .workspace-overview {
   flex: 0 0 auto;
@@ -1943,6 +1999,21 @@ body {
   }
   .narrow-rail {
     display: flex;
+  }
+  /* BT-501: 縦積みの時は、非表示列の帯を横長のバーに切り替える */
+  .hidden-column-dock {
+    width: auto;
+    flex-direction: row;
+  }
+  .hidden-column-strip {
+    min-height: 0;
+    padding: 6px 10px;
+    flex-direction: row;
+    justify-content: center;
+  }
+  .hidden-column-strip-label {
+    writing-mode: horizontal-tb;
+    letter-spacing: 0.04em;
   }
 }
 
@@ -8953,6 +9024,24 @@ html[data-board-compact] .narrow-rail {
   display: flex;
 }
 
+/* BT-501: 2ペイン(ドッキング)で縦積みになった時も、非表示列の帯は横長のバーにする */
+html[data-board-compact] .hidden-column-dock {
+  width: auto;
+  flex-direction: row;
+}
+
+html[data-board-compact] .hidden-column-strip {
+  min-height: 0;
+  padding: 6px 10px;
+  flex-direction: row;
+  justify-content: center;
+}
+
+html[data-board-compact] .hidden-column-strip-label {
+  writing-mode: horizontal-tb;
+  letter-spacing: 0.04em;
+}
+
 /* EPICのミニボードは1/3ペインだと4列が100pxに押し込まれ、列ヘッダー(並び順セレクタ・今日ボタン等、必要幅は約150px)が
    見切れる。ドッキング中だけ列の最小幅を上げ、収まらない分は既存の横スクロール(.mini-board)に任せる */
 .detail-docked .mini-col {
@@ -9075,6 +9164,44 @@ html[data-board-compact] .column-compact {
   .board.lane-mode-active .board-lane.board-lane-four-columns-narrow .column-compact {
     min-width: 140px;
     max-width: none;
+  }
+
+  /* BT-501: 3列/4列の横並びを維持する幅では、非表示列の帯も縦帯のままにする */
+  html[data-board-compact] .board.board-three-columns-narrow .hidden-column-dock,
+  html[data-board-compact] .board.board-four-columns-narrow .hidden-column-dock,
+  html[data-board-compact] .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-dock,
+  html[data-board-compact] .board.lane-mode-active .board-lane-four-columns-narrow .hidden-column-dock,
+  .board.board-three-columns-narrow .hidden-column-dock,
+  .board.board-four-columns-narrow .hidden-column-dock,
+  .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-dock,
+  .board.lane-mode-active .board-lane-four-columns-narrow .hidden-column-dock {
+    width: 34px;
+    flex-direction: column;
+  }
+
+  html[data-board-compact] .board.board-three-columns-narrow .hidden-column-strip,
+  html[data-board-compact] .board.board-four-columns-narrow .hidden-column-strip,
+  html[data-board-compact] .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-strip,
+  html[data-board-compact] .board.lane-mode-active .board-lane-four-columns-narrow .hidden-column-strip,
+  .board.board-three-columns-narrow .hidden-column-strip,
+  .board.board-four-columns-narrow .hidden-column-strip,
+  .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-strip,
+  .board.lane-mode-active .board-lane-four-columns-narrow .hidden-column-strip {
+    min-height: 96px;
+    padding: 8px 0;
+    flex-direction: column;
+  }
+
+  html[data-board-compact] .board.board-three-columns-narrow .hidden-column-strip-label,
+  html[data-board-compact] .board.board-four-columns-narrow .hidden-column-strip-label,
+  html[data-board-compact] .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-strip-label,
+  html[data-board-compact] .board.lane-mode-active .board-lane-four-columns-narrow .hidden-column-strip-label,
+  .board.board-three-columns-narrow .hidden-column-strip-label,
+  .board.board-four-columns-narrow .hidden-column-strip-label,
+  .board.lane-mode-active .board-lane-three-columns-narrow .hidden-column-strip-label,
+  .board.lane-mode-active .board-lane-four-columns-narrow .hidden-column-strip-label {
+    writing-mode: vertical-rl;
+    letter-spacing: 0.12em;
   }
 }
 
