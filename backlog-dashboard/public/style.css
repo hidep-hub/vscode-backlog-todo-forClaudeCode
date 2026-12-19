@@ -4132,24 +4132,45 @@ body {
   margin-left: 0;
 }
 
+/* ヘッダーの背景はワークスペースのテーマ色(--brand)で、アイコンを--accentで塗ると同系色で消えてしまう。
+   ヘッダーの他のボタンと同じく、常に面(--card)と縁取りを持たせ、アイコンは本文色にする。 */
+.column-visibility-menu-btn {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+}
+
+.column-visibility-menu-btn:hover,
+.column-visibility-menu-btn[aria-expanded="true"] {
+  background: var(--card-hover);
+  border-color: var(--accent);
+}
+
+/* 非表示の列がある時は、縁をアクセント色にして目立たせる */
 .column-visibility-menu-btn.has-hidden,
 .board-lane-colvis-btn.has-hidden {
+  border-color: var(--accent);
+}
+
+.board-lane-colvis-btn.has-hidden {
+  border: 1px solid var(--accent);
   color: var(--accent);
 }
 
 .column-visibility-menu-badge {
   position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 14px;
-  height: 14px;
+  top: -6px;
+  right: -6px;
+  min-width: 15px;
+  height: 15px;
   padding: 0 3px;
-  border-radius: 7px;
+  border: 1px solid var(--card);
+  border-radius: 8px;
   background: var(--accent);
   color: #fff;
   font-size: 0.6rem;
   font-weight: 700;
-  line-height: 14px;
+  line-height: 13px;
   text-align: center;
   pointer-events: none;
 }
