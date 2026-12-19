@@ -2805,7 +2805,10 @@ body {
   padding-left: 20px;
 }
 
-@media (max-width: 640px) {
+/* BM-180: 縦積みへの切り替え幅は900px（旧640px）。右カラム250px固定のため、640〜900pxでは左の説明が
+   300〜500px程度まで狭くなって読みにくかった。2ペインの@container detail-paneと、編集/登録フォームの
+   .detail-main の切り替え幅も同じ値に揃えている。 */
+@media (max-width: 900px) {
   .detail-layout {
     flex-direction: column;
   }
@@ -2841,6 +2844,21 @@ body {
     flex: 0 0 auto;
     overflow-y: visible;
     padding-right: 0;
+  }
+
+  /* BT-494: 縦積み時は.detail-split全体が1スクロールになり、タイトル部も一緒に流れて消えていた。
+     左カラムの箱をdisplay:contentsで外し、タイトル部(.detail-split-fixed)を.detail-splitの直接の子にして
+     上端に貼り付ける（左カラムの箱の中だとstickyが左の高さ分しか効かず、右カラムのスクロール中に消える） */
+  .detail-split-left {
+    display: contents;
+  }
+
+  .detail-split-left > .detail-split-fixed {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface);
+    padding-bottom: 6px;
   }
 }
 
@@ -4670,7 +4688,7 @@ body {
   resize: vertical;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .add-task-form-wide .detail-main,
   .edit-task-layout .detail-main {
     display: block;
@@ -8872,8 +8890,8 @@ body.detail-splitter-dragging {
   }
 }
 
-/* ペイン幅が狭い時は、モーダルの640px以下と同じく左右カラムを縦積みにして全体を1スクロールにする */
-@container detail-pane (max-width: 640px) {
+/* ペイン幅が狭い時は、モーダルの900px以下と同じく左右カラムを縦積みにして全体を1スクロールにする（BM-180） */
+@container detail-pane (max-width: 900px) {
   .modal-content.detail-modal-content .detail-split {
     flex-direction: column;
     gap: 0;
@@ -8896,6 +8914,19 @@ body.detail-splitter-dragging {
     flex: 0 0 auto;
     overflow-y: visible;
     padding-right: 0;
+  }
+
+  /* BT-494: 縦積み時もタイトル部を上端に固定する（詳細は上の@media (max-width: 900px)を参照） */
+  .detail-split-left {
+    display: contents;
+  }
+
+  .detail-split-left > .detail-split-fixed {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface);
+    padding-bottom: 6px;
   }
 }
 
