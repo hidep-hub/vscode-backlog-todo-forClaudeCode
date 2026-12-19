@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.38.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.39.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -74,6 +74,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
   - **【BM-174, API 2.36.0】ワークスペース情報**: `GET /api/board`のレスポンスに`workspaceRepoMap`（プロジェクト表示名→Gitの`origin` URL）が付く。ワークスペースがGit管理外、`origin`未設定、またはGit取得に失敗した場合はそのワークスペースをマップから省略する。SSH形式のoriginはHTTPS形式へ正規化する。画面のワークスペース概要欄では、概要・ローカルパス・リポジトリURLを表示し、URLが無い場合はURL行を表示しない
   - **【BM-175, API 2.37.0】GitLab設定URLのフォールバック**: `workspaceRepoMap`は、ローカルワークスペースのGit `origin` URLを優先し、originを取得できない場合は`its-credentials.json`のワークスペース別GitLab `projectUrl`を使う。GitLab設定URLがあり、トークンが無い場合もURLは表示対象とする。GitLab設定の保存成功時はボードを再配信し、画面へ即時反映する。どちらのURLも無い場合はURL行を表示しない
   - **【BT-497, API 2.38.0】ヘッダーのヒートマップ・ログ表示の廃止**: 画面を開くたびに`GET /api/activity`を全件取得して集計していたヘッダーのミニヒートマップと、直近イベントのログ表示を画面から撤去した（タスクが3000件規模になると全件同期SELECTでサーバーが止まり、`/api/health`も遅延するため）。これに伴い、`GET /api/board`・WebSocketのboardから`recentEvents`を削除し、`GET|POST /api/header-heatmap-intro-settings`を廃止した（呼ぶと404）。`config.json`の`headerHeatmapIntro`キーは使われなくなる（残っていても無害）。`GET /api/activity`の仕様は変えていない（履歴ダイアログ用）。あわせて`task_events(occurred_at,id)`・`task_events(task_id)`・`tasks(parent_id)`の索引を追加した（起動時に自動作成）
+  - **【BT-499, API 2.39.0】boardの完了列の間引きと過去分の取得**: 完了(done)列が`GET /api/board`の大半(本番で約87%)を占め、タスクが増えるほど配信が重くなるため、画面(WebSocket)へ配信するboardは**直近の完了だけ**にした。`GET /api/board`は省略時は**従来どおり全件**（AI・外部利用の互換）。`doneDays=N`（1〜3650の整数、不正値は400 `invalid_done_days`）を付けると、完了列を「今日を含む直近N日（JST）に完了したもの」だけにする。画面は`doneDays=2`（昨日と今日）を使う。間引いた列には`hiddenByProject`（プロジェクト名→間引いた件数）と`doneSince`（YYYY-MM-DD）が付き、`totalCount`は間引き前の全件数のまま。完了日が無い古い完了は「直近」に含めない。EPICは完了日が古ければ子ごと載らない。**`GET /api/board`・WebSocketのboardには、常に`workspaceCounts`（プロジェクト表示名→`{do,ready,todo,done}`。親EPICは実効ステータスで1件）が付く**。バッジ等の件数は、完了列を間引いてもこの値で数える（`GET /api/workspace-counts`と同じ集計）。間引いた過去分は`GET /api/done-items?doneDays=2&workspace=<projects[].file>&offset=0&limit=100`で新しい順にページ取得できる（`doneDays`省略時は2、`limit`は1〜500、未登録の`workspace`は400）。レスポンスは`{items,total,offset,nextOffset,doneSince}`で、itemの形はboardのものと同じ（完了した子の単独item(`parentId`付き)も含む）。`nextOffset`が`null`なら最後。画面の完了列は「他N件」を押すと100件ずつ読み込む。週次計画・ガントは完了済みを使うため、開いた時に全量board(`GET /api/board`、ワークスペース選択中は`workspace`付き)を別に取る。週報・検索・履歴は元から別API(DB直接)で影響しない。**AIの作法**: タスクの内容や過去の完了を調べる時は、boardを全件走査せず、`GET /api/task/:id`・`GET /api/search`・`GET /api/activity`・`GET /api/weekly-report`を使う。`workspaceMap`などboardのマップだけが欲しい時は`GET /api/board?doneDays=1`で完了列を軽くする
   - 状態変更: `POST /api/update-status {taskId, newStatus, actor?}` — `newStatus`はcode値 `todo`/`ready`/`do`/`done` のいずれか（**日本語ラベルではない**）
   - 今日やる: `POST /api/toggle-today {taskId, value?, actor?}` — レスポンスキーは `pinned`。EPICを指定すると子タスクへ一括適用し、旧形式で親自身に残ったpinも解除する。応答の`affectedTaskIds`は操作対象のタスクID配列
   - 実行中: `POST /api/toggle-running {taskId, value?, actor?}`
@@ -176,7 +177,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
   1. `create-workspace` API呼び出し1本で、①countersテーブルへの行追加 ②config.json `projects[]`への追記 ③workspaceフォルダの新規作成（未存在時）まで全て行われる
      - **mdファイルの雛形作成は不要（DB版のため、そもそも存在しない）**
      - **サーバー再起動も不要**（config.jsonへの書き込みと同時にサーバーのin-memory configも更新される実装になっている）
-  2. `/api/health` → `/api/board` の `workspaceMap` に新ワークスペースが載っているか確認
+  2. `/api/health` → `/api/board?doneDays=1` の `workspaceMap` に新ワークスペースが載っているか確認
   3. `add-task` で1件テスト投入し採番（例: プレフィクス-001）を確認 → 確認後はテストタスクを`delete-task`で削除してクリーンな状態に戻す
 
 ## 新規要件を受けたときの初期フロー（タスク化ファースト・最優先ルール）

@@ -98,6 +98,19 @@ test('serves the core task workflow through the REST API', async () => {
     assert.ok(board.columns.length >= 4);
     // BT-497: ヘッダーティッカー廃止に伴い、boardにはrecentEventsを載せない
     assert.equal(board.recentEvents, undefined);
+    // BT-499: workspaceCountsは常に付き、doneDaysを渡すと完了列が間引かれる。不正値は400
+    assert.ok(board.workspaceCounts && typeof board.workspaceCounts === 'object');
+    const thin = (await request(baseUrl, '/api/board?doneDays=1')).body;
+    const thinDone = thin.columns.find(col => col.id === 'done');
+    assert.ok(thinDone.hiddenByProject && typeof thinDone.doneSince === 'string');
+    assert.equal(thinDone.totalCount, board.columns.find(col => col.id === 'done').totalCount);
+    assert.equal((await request(baseUrl, '/api/board?doneDays=0')).status, 400);
+    assert.equal((await request(baseUrl, '/api/board?doneDays=abc')).status, 400);
+    const donePage = await request(baseUrl, '/api/done-items?limit=2');
+    assert.equal(donePage.status, 200);
+    assert.ok(Array.isArray(donePage.body.items) && donePage.body.items.length <= 2);
+    assert.equal((await request(baseUrl, '/api/done-items?limit=0')).status, 400);
+    assert.equal((await request(baseUrl, '/api/done-items?workspace=nope')).status, 400);
     assert.ok((await request(baseUrl, '/api/activity')).body.some(event => event.taskId === taskId));
     assert.equal((await request(baseUrl, '/api/delete-task', { taskId })).body.ok, true);
 

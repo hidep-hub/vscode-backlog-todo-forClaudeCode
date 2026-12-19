@@ -99,6 +99,22 @@ function attachChildTags(item, children) {
   item.childTags = childTags;
 }
 
+// BT-499: 完了日(JSTのYYYY-MM-DD)がdoneSince以降なら「直近」。完了日が無いdone(古いデータ)は直近に含めない。
+function isDoneRecent(item, doneSince) {
+  return !!item.completedDate && item.completedDate >= doneSince;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 「直近doneDays日(今日を含む)」の開始日(JSTのYYYY-MM-DD)を返す。doneDays=2なら昨日。
+ * @param {number} doneDays - 1以上の整数
+ * @param {Date} [now]
+ */
+function doneSinceDate(doneDays, now = new Date()) {
+  return new Date(now.getTime() + JST_OFFSET_MS - (doneDays - 1) * DAY_MS).toISOString().slice(0, 10);
+}
+
 // 子を持つ親の実効ステータスcodeを、子の最大進捗と親自身のステータスの大きい方から決める
 // (md版のcomputeParentStatusと同じ「C案」ロジック。完了は除外して集計し、全子完了ならdone)
 function computeParentStatusCode(childRows, parentOwnCode, statusRankMap) {
@@ -124,8 +140,12 @@ function computeParentStatusCode(childRows, parentOwnCode, statusRankMap) {
  * @param {object} config - server.jsのconfigオブジェクト(columns/projects/defaultWorkspaceParent)
  * @param {string|null} workspace - 指定時はこのワークスペース(config.projects[].file)のみに絞る(BM-065)。
  *   省略/nullは全ワークスペース(All Projects、従来挙動)。
+ * @param {{doneSince?: string|null}} [options] - doneSince(YYYY-MM-DD, JST)を渡すと、完了(done)列は
+ *   完了日がその日以降のitemだけを載せる(BT-499)。totalCountは間引き前の全件数のまま、間引いた件数は
+ *   プロジェクト名別にhiddenByProjectで返す。省略時は従来どおり全件。
  */
-function buildBoardFromDb(db, config, workspace = null) {
+function buildBoardFromDb(db, config, workspace = null, options = {}) {
+  const doneSince = options && options.doneSince ? options.doneSince : null;
   const statusList = getStatusList(db);
   const statusLabelMap = {};
   const statusRankMap = {};
@@ -256,12 +276,24 @@ function buildBoardFromDb(db, config, workspace = null) {
         return (b.id || '').localeCompare(a.id || '');
       });
     }
+    // BT-499: 完了列は直近(doneSince以降)だけを載せ、残りは件数だけ返す(過去分はGET /api/done-itemsで取る)。
+    let hiddenByProject = null;
+    if (doneSince && col.id === 'done') {
+      hiddenByProject = {};
+      items = items.filter(item => {
+        if (isDoneRecent(item, doneSince)) return true;
+        const key = item.project || '';
+        hiddenByProject[key] = (hiddenByProject[key] || 0) + 1;
+        return false;
+      });
+    }
     return {
       id: col.id,
       label: col.label,
       match: col.match,
       items,
       totalCount,
+      ...(hiddenByProject ? { hiddenByProject, doneSince } : {}),
       limit: col.limit || null,
       visibleFields: col.visibleFields || null,
       compact: col.compact || false,
@@ -502,4 +534,20 @@ function buildWorkspaceCounts(db, config) {
   return counts;
 }
 
-module.exports = { buildBoardFromDb, buildTaskDetail, buildSearchResults, buildWorkspaceCounts, computeParentStatusCode };
+/**
+ * BT-499: boardから間引いた過去の完了itemを、新しい順にページ単位で返す。
+ * 並び・形状はbuildBoardFromDb()のdone列と同じ(完了した子の単独item(parentId付き)も含む)。
+ * @param {string|null} workspace - config.projects[].file(省略時は全ワークスペース)
+ * @param {{doneSince: string, offset?: number, limit?: number}} page - doneSinceより前に完了したものが対象
+ * @returns {{items: object[], total: number, offset: number, nextOffset: number|null, doneSince: string}}
+ */
+function buildDoneItemsPage(db, config, workspace, { doneSince, offset = 0, limit = 100 }) {
+  const board = buildBoardFromDb(db, config, workspace || null);
+  const doneCol = board.columns.find(c => c.id === 'done');
+  const past = (doneCol ? doneCol.items : []).filter(item => !isDoneRecent(item, doneSince));
+  const items = past.slice(offset, offset + limit);
+  const next = offset + items.length;
+  return { items, total: past.length, offset, nextOffset: next < past.length ? next : null, doneSince };
+}
+
+module.exports = { buildBoardFromDb, buildDoneItemsPage, doneSinceDate, buildTaskDetail, buildSearchResults, buildWorkspaceCounts, computeParentStatusCode };
