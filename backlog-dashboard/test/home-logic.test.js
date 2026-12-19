@@ -76,7 +76,18 @@ test('buildStatsHtml: 全体の件数', () => {
   const html = homeLogic.buildStatsHtml({ do: 3, ready: 2, todo: 10, done: 500, total: 515, workspaces: 9, running: 1 });
   assert.match(html, /home-stat-do"><span class="home-stat-num">3</);
   assert.match(html, /<dt>ワークスペース<\/dt><dd>9<\/dd>/);
-  assert.match(html, /<dt>合計<\/dt><dd>515<\/dd>/);
+  assert.match(html, /<dt>実行中ワークスペース<\/dt><dd>1<\/dd>/);
+  assert.match(html, /<dt>合計タスク数<\/dt><dd>515<\/dd>/);
+});
+
+test('件数の並びはTODO→READY→DO→DONE(全体の件数もワークスペースカードも同じ)', () => {
+  const stats = homeLogic.buildStatsHtml({ do: 3, ready: 2, todo: 10, done: 500 });
+  const statOrder = [...stats.matchAll(/home-stat home-stat-(\w+)/g)].map(m => m[1]);
+  assert.deepEqual(statOrder, ['todo', 'ready', 'do', 'done']);
+
+  const card = homeLogic.buildCardHtml({ file: 'a', name: 'A', prefix: 'A', counts: { do: 1, ready: 2, todo: 3, done: 4 } });
+  const cardOrder = [...card.matchAll(/home-count home-count-(\w+)/g)].map(m => m[1]);
+  assert.deepEqual(cardOrder, ['todo', 'ready', 'do', 'done']);
 });
 
 // --- BT-500: ブラウザの戻る/進む(履歴)対応 ---

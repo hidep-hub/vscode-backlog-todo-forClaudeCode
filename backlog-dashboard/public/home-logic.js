@@ -8,10 +8,11 @@
   // BT-498: ホーム画面(ワークスペースカード)の純粋ロジック。DOM操作はapp.js側に置き、ここは
   // node --testで単体テストできるよう「データ → 並び順 / HTML文字列」の関数だけにする(tag-logic.jsと同じ構成)。
 
+  // BT-510: 件数の並びはTODO→READY→DO→DONE(ボードの列と同じ流れ)。ワークスペースカードと「全体の件数」で共有する
   const STATUS_CHIPS = [
-    { code: 'do', label: 'DO' },
-    { code: 'ready', label: 'READY' },
     { code: 'todo', label: 'TODO' },
+    { code: 'ready', label: 'READY' },
+    { code: 'do', label: 'DO' },
     { code: 'done', label: 'DONE' },
   ];
 
@@ -111,8 +112,8 @@
       `<div class="home-stat home-stat-${code}"><span class="home-stat-num">${esc(t[code] || 0)}</span><span class="home-stat-label">${label}</span></div>`).join('');
     return `<div class="home-stats-grid">${rows}</div>`
       + `<dl class="home-stats-meta"><div><dt>ワークスペース</dt><dd>${esc(t.workspaces || 0)}</dd></div>`
-      + `<div><dt>実行中</dt><dd>${esc(t.running || 0)}</dd></div>`
-      + `<div><dt>合計</dt><dd>${esc(t.total || 0)}</dd></div></dl>`;
+      + `<div><dt>実行中ワークスペース</dt><dd>${esc(t.running || 0)}</dd></div>`
+      + `<div><dt>合計タスク数</dt><dd>${esc(t.total || 0)}</dd></div></dl>`;
   }
 
   // --- 戻る/進む(ブラウザの履歴)対応 (BT-500) ---
