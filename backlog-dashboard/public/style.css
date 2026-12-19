@@ -9809,12 +9809,14 @@ body.is-home #board-lane-mode-btn {
   color: var(--text-muted);
 }
 
+/* BT-510: 全体の件数とワークスペースカードの件数は同じ色にそろえる。
+   カード側(.home-count b)の既定色は後ろに書かれていて同じ詳しさだと負けるため、.home-count を足して詳しくしている */
 .home-stat-do .home-stat-num,
-.home-count-do b { color: var(--accent); }
+.home-count.home-count-do b { color: var(--accent); }
 .home-stat-ready .home-stat-num,
-.home-count-ready b { color: #d9a441; }
+.home-count.home-count-ready b { color: #d9a441; }
 .home-stat-done .home-stat-num,
-.home-count-done b { color: var(--badge-done-fg); }
+.home-count.home-count-done b { color: var(--badge-done-fg); }
 
 .home-stats-meta {
   margin: 0;
