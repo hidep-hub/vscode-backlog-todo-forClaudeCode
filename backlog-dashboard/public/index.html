@@ -20,13 +20,6 @@
         <h1><span class="header-title-main">BackLog</span><span class="header-title-sub">Dashboard</span><span id="version-badge" class="version-badge" title="Dashboard/API version"></span></h1>
         <span id="dev-instance-badge" class="dev-instance-badge" hidden></span>
       </div>
-      <div class="header-ticker-wrap">
-        <button class="ticker-toggle-btn" id="ticker-toggle-btn" title="ヘッダ表示の切替"><span class="material-icon icon-terminal" id="ticker-toggle-icon"></span></button>
-        <div class="header-heatmap ticker-hidden" id="header-heatmap" aria-hidden="true"></div>
-        <div class="header-ticker" id="header-ticker" aria-live="off" aria-hidden="true">
-          <div class="header-ticker-list" id="header-ticker-list"></div>
-        </div>
-      </div>
       <div class="header-controls">
         <div class="header-action-row">
           <input class="header-search-input" id="header-search-input" type="search" placeholder="検索キーワード" aria-label="検索キーワード">
@@ -79,7 +72,7 @@
         <div class="badge-mode-menu" id="badge-mode-menu" role="menu" hidden></div>
       </div>
       <span id="project-badges" class="project-badges"></span>
-      <button type="button" class="badge-mode-btn global-settings-btn" id="global-settings-btn" title="全体設定（列の並び・ウェルカムメッセージなど）" aria-label="全体設定を開く"><span class="material-icon icon-settings" aria-hidden="true"></span></button>
+      <button type="button" class="badge-mode-btn global-settings-btn" id="global-settings-btn" title="全体設定（列の並びなど）" aria-label="全体設定を開く"><span class="material-icon icon-settings" aria-hidden="true"></span></button>
     </div>
   </header>
   <div class="running-strip" id="running-strip">
@@ -220,7 +213,7 @@
         </div>
       </div>
       </div>
-      <!-- BT-428: 全体設定タブ。旧ウェルカムメッセージ設定モーダル(BM-092)を統合 -->
+      <!-- BT-428: 全体設定タブ -->
       <div class="settings-tab-panel" id="settings-tab-global" role="tabpanel" hidden>
       <div class="settings-columns">
         <div class="settings-column">
@@ -276,49 +269,12 @@
             </div>
           </div>
         </div>
-        <div class="settings-column settings-column-github">
-          <div class="settings-group">
-            <label for="settings-ticker-default-mode">起動時のヘッダー表示</label>
-            <select id="settings-ticker-default-mode">
-              <option value="heatmap">ヒートマップ</option>
-              <option value="log">ログ</option>
-            </select>
-          </div>
-          <div class="settings-group">
-            <label for="heatmap-intro-text">ウェルカムメッセージ</label>
-            <input type="text" id="heatmap-intro-text" maxlength="80" placeholder="BACKLOG DASHBOARD by HIDEP-HUB" autocomplete="off">
-          </div>
-          <div class="settings-group">
-            <label for="heatmap-intro-speed">流れる速さ</label>
-            <select id="heatmap-intro-speed">
-              <option value="140">ゆっくり</option>
-              <option value="90">ふつう</option>
-              <option value="50">速い</option>
-            </select>
-          </div>
-          <div class="settings-group">
-            <label for="heatmap-intro-lit-level">文字の濃さ</label>
-            <select id="heatmap-intro-lit-level">
-              <option value="1">うすい</option>
-              <option value="2">やや薄い</option>
-              <option value="3">ふつう</option>
-              <option value="4">濃い</option>
-            </select>
-          </div>
-          <div class="settings-github-footer">
-            <span id="heatmap-intro-settings-status"></span>
-            <button id="heatmap-intro-settings-save">保存</button>
-          </div>
-        </div>
       </div>
       </div>
     </div>
   </div>
 
   <script src="running-agent-order.js"></script>
-  <script src="header-ticker.js"></script>
-  <script src="header-heatmap.js"></script>
-  <script src="header-heatmap-font.js"></script>
   <script src="column-sort.js"></script>
   <script src="holidays.js"></script>
   <script src="gantt.js"></script>

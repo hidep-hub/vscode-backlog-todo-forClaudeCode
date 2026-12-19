@@ -96,9 +96,8 @@ test('serves the core task workflow through the REST API', async () => {
     assert.equal((await request(baseUrl, '/api/update-task', { taskId: notDone.body.id, completedAt: correctedAt })).status, 400);
     const board = (await request(baseUrl, '/api/board')).body;
     assert.ok(board.columns.length >= 4);
-    // BM-020: ヘッダーティッカー用の直近イベントがboard broadcastに相乗りしていることを確認する
-    assert.ok(Array.isArray(board.recentEvents));
-    assert.ok(board.recentEvents.some(event => event.taskId === taskId));
+    // BT-497: ヘッダーティッカー廃止に伴い、boardにはrecentEventsを載せない
+    assert.equal(board.recentEvents, undefined);
     assert.ok((await request(baseUrl, '/api/activity')).body.some(event => event.taskId === taskId));
     assert.equal((await request(baseUrl, '/api/delete-task', { taskId })).body.ok, true);
 
