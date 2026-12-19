@@ -6066,9 +6066,28 @@ document.addEventListener('wheel', (e) => {
   setDescriptionZoom(descPreviewZoom + (e.deltaY < 0 ? 1 : -1) * DESC_PREVIEW_ZOOM_STEP);
 }, { passive: false });
 
+// BT-496: 「編集 | ◫(分割) | プレビュー」の分割ボタンに使うアイコン(□の中央に縦線)。色は文字色に追従する
+const DESC_SPLIT_ICON_SVG = '<svg viewBox="0 0 16 14" width="16" height="14" aria-hidden="true" focusable="false"><rect x="1" y="1" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="8" y1="1.5" x2="8" y2="12.5" stroke="currentColor" stroke-width="1.4"/></svg>';
+// BT-496: 最後に使ったのが分割モードかどうかを覚える(編集/プレビューは記憶しない。開くたびに編集から始まる)
+const DESC_SPLIT_MODE_KEY = 'descriptionSplitMode';
+// 分割表示に必要な、フォームを載せる領域(モーダルの暗幕、または2ペインの詳細ペイン)の幅。
+// 右カラムを説明欄の下へ回しても、左右に割った1枚が窄くなりすぎない目安
+const DESC_SPLIT_MIN_WIDTH = 760;
+// 画面が900px以下の間は、フォーム全体が縦積みレイアウト(BM-180)になり、分割の組み替えと両立しない
+const DESC_SPLIT_NARROW_QUERY = '(max-width: 900px)';
+
+function loadDescriptionSplitPreferred() {
+  try { return localStorage.getItem(DESC_SPLIT_MODE_KEY) === '1'; } catch (e) { return false; }
+}
+function saveDescriptionSplitPreferred(on) {
+  try { localStorage.setItem(DESC_SPLIT_MODE_KEY, on ? '1' : '0'); } catch (e) { /* 保存できなくても動作に影響しない */ }
+}
+
 // BT-462: 説明欄のtextareaに「編集/プレビュー」切替を被せる。
-// textarea自体(id・値・イベント)はそのまま残すので、保存や変更検知は従来のコードがそのまま動く。
-function wireDescriptionPreview(textarea) {
+// BT-496: split:true の入力欄には、編集とプレビューを左右に並べる「分割」を加える。
+// 分割中だけ、フォーム全体(.detail-layout)に .desc-split-layout を付けて、右カラムを説明欄の下へ回し、
+// モーダル幅を広げる(組み替えはCSS側)。textarea自体は常に同じ要素のまま使うので、保存や変更検知はそのまま動く。
+function wireDescriptionPreview(textarea, { split = false } = {}) {
   if (!textarea || textarea.dataset.previewWired) return;
   textarea.dataset.previewWired = '1';
   const bar = document.createElement('div');
@@ -6076,6 +6095,7 @@ function wireDescriptionPreview(textarea) {
   bar.innerHTML = `
     <div class="desc-preview-tabs" role="tablist">
       <button type="button" class="desc-preview-tab active" data-mode="edit" role="tab" aria-selected="true">編集</button>
+      ${split ? `<button type="button" class="desc-preview-tab desc-preview-tab-split" data-mode="split" role="tab" aria-selected="false" title="編集とプレビューを左右に並べて表示" aria-label="分割表示">${DESC_SPLIT_ICON_SVG}</button>` : ''}
       <button type="button" class="desc-preview-tab" data-mode="preview" role="tab" aria-selected="false">プレビュー</button>
     </div>
     ${descriptionZoomControlHtml('', true)}`;
@@ -6085,30 +6105,119 @@ function wireDescriptionPreview(textarea) {
   textarea.before(bar);
   textarea.after(pane);
 
+  const group = textarea.parentElement;
+  const layout = textarea.closest('.detail-layout');
   const zoomWrap = bar.querySelector('.desc-preview-zoom');
-  const setMode = (mode) => {
-    const preview = mode === 'preview';
-    if (preview) {
-      pane.innerHTML = textarea.value.trim()
-        ? renderDescriptionMarkdown(textarea.value)
-        : '<span class="desc-preview-empty">プレビューする内容がないよ</span>';
-      // 入力欄(非表示にする前)と同じ高さに固定する。拡大縮小で中身の量が変わっても、
-      // ダイアログの大きさが変わらず、はみ出す分はプレビュー内でスクロールする
-      pane.style.height = `${textarea.offsetHeight}px`;
+  const splitBtn = bar.querySelector('.desc-preview-tab-split');
+  const narrowMq = typeof window.matchMedia === 'function' ? window.matchMedia(DESC_SPLIT_NARROW_QUERY) : null;
+  let wanted = 'edit';  // 利用者が選んだモード
+  let current = null;   // 実際に表示しているモード(幅が足りない間、split は edit で表示する)
+  let renderTimer = null;
+
+  const canSplit = () => {
+    if (!split) return false;
+    if (narrowMq && narrowMq.matches) return false;
+    const overlay = textarea.closest('.modal-overlay');
+    return !!overlay && overlay.clientWidth >= DESC_SPLIT_MIN_WIDTH;
+  };
+
+  const renderPreview = () => {
+    pane.innerHTML = textarea.value.trim()
+      ? renderDescriptionMarkdown(textarea.value)
+      : '<span class="desc-preview-empty">プレビューする内容がないよ</span>';
+    if (current === 'split') syncScroll(textarea, pane); // 描き直しで高さが変わっても、編集側と同じ位置に合わせる
+  };
+
+  // 分割中の、編集とプレビューのスクロール位置を比率で合わせる(どちらを動かしても追従する)。
+  // 同期のために動かした側のscrollイベントは1回だけ無視して、往復で揺れないようにする
+  let ignoreScrollOf = null;
+  function syncScroll(from, to) {
+    if (current !== 'split') return;
+    if (ignoreScrollOf === from) { ignoreScrollOf = null; return; }
+    const fromMax = from.scrollHeight - from.clientHeight;
+    const toMax = to.scrollHeight - to.clientHeight;
+    if (fromMax <= 0 || toMax <= 0) return;
+    const target = (from.scrollTop / fromMax) * toMax;
+    if (Math.abs(to.scrollTop - target) < 1) return;
+    ignoreScrollOf = to;
+    to.scrollTop = target;
+    setTimeout(() => { if (ignoreScrollOf === to) ignoreScrollOf = null; }, 100);
+  }
+  textarea.addEventListener('scroll', () => syncScroll(textarea, pane));
+  pane.addEventListener('scroll', () => syncScroll(pane, textarea));
+
+  // 分割中は入力に合わせてプレビューを更新する。mermaid図は描画が重いので、入力が止まってから描き直す
+  textarea.addEventListener('input', () => {
+    if (current !== 'split') return;
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(renderPreview, /```\s*mermaid/i.test(textarea.value) ? 400 : 0);
+  });
+
+  // wanted と今の幅から実際の表示を決めて反映する。force:true は同じモードでも描き直す(値が差し替わった時)
+  const apply = ({ force = false, focus = false } = {}) => {
+    const splitOk = canSplit();
+    if (splitBtn) {
+      splitBtn.disabled = !splitOk;
+      splitBtn.title = splitOk
+        ? '編集とプレビューを左右に並べて表示'
+        : '画面の幅が足りないため、分割表示は使えないよ(ウィンドウを広げると使えるよ)';
     }
-    textarea.hidden = preview;
-    pane.hidden = !preview;
-    zoomWrap.hidden = !preview;
+    const mode = (wanted === 'split' && !splitOk) ? 'edit' : wanted;
+    if (mode === current && !force) return;
+    clearTimeout(renderTimer);
+    current = mode;
+    const isSplit = mode === 'split';
+    const isPreview = mode === 'preview';
+    // 組み替え(右カラムを下へ・textareaの高さ)を先に確定させてから、高さを測る
+    group.classList.toggle('desc-split-on', isSplit);
+    if (layout) layout.classList.toggle('desc-split-layout', isSplit);
+    // 入力欄(非表示にする前)と同じ高さにプレビューを固定する。拡大縮小で中身の量が変わっても、
+    // ダイアログの大きさが変わらず、はみ出す分はプレビュー内でスクロールする。
+    // 分割中の高さは、分割用のCSS変数で textarea と揃える(ここでは指定しない)
+    // 分割から切り替える時、pane が高さ指定なしのまま残っていると中身の分だけ入力欄まで伸びてしまうため、測る間は隠す
+    let previewHeight = 0;
+    if (isPreview) {
+      pane.hidden = true;
+      previewHeight = textarea.offsetHeight;
+    }
+    pane.style.height = isPreview ? `${previewHeight}px` : '';
+    textarea.hidden = isPreview;
+    pane.hidden = mode === 'edit';
+    zoomWrap.hidden = mode === 'edit';
+    if (mode !== 'edit') renderPreview();
     bar.querySelectorAll('.desc-preview-tab').forEach((b) => {
       const on = b.dataset.mode === mode;
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', String(on));
     });
-    if (!preview) textarea.focus();
+    if (focus && !isPreview) textarea.focus();
   };
-  bar.querySelectorAll('.desc-preview-tab').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
-  // フォームを開き直して値が差し替わった時などに、編集モードへ戻す
-  textarea.resetDescriptionPreview = () => setMode('edit');
+
+  bar.querySelectorAll('.desc-preview-tab').forEach((b) => b.addEventListener('click', () => {
+    if (b.disabled) return;
+    wanted = b.dataset.mode;
+    if (split) saveDescriptionSplitPreferred(wanted === 'split'); // 次に開く時も、分割だったかどうかを引き継ぐ
+    apply({ focus: true });
+  }));
+
+  // フォームの載る領域の幅が変わったら(ウィンドウ・2ペインの分割位置)、分割が使えるかを見直す
+  if (split && typeof ResizeObserver === 'function') {
+    const overlay = textarea.closest('.modal-overlay');
+    if (overlay) {
+      const ro = new ResizeObserver(() => {
+        if (!textarea.isConnected) { ro.disconnect(); return; }
+        apply();
+      });
+      ro.observe(overlay);
+    }
+  }
+
+  // フォームを開き直して値が差し替わった時などに、記憶したモード(分割か、編集)へ戻す
+  textarea.resetDescriptionPreview = () => {
+    wanted = split && loadDescriptionSplitPreferred() ? 'split' : 'edit';
+    apply({ force: true });
+  };
+  textarea.resetDescriptionPreview();
 }
 
 // 説明欄のHTML生成（BT-080: 長い説明は2行に折りたたみ、▼で展開できるようにする）
@@ -8252,7 +8361,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
 
   const titleInput = body.querySelector('#edit-task-title');
   const descInput = body.querySelector('#edit-task-description');
-  wireDescriptionPreview(descInput); // BT-462
+  wireDescriptionPreview(descInput, { split: true }); // BT-462, BT-496(分割表示あり)
   const projectInput = body.querySelector('#edit-task-project');
   const statusInput = body.querySelector('#edit-task-status');
   const categoryInput = body.querySelector('#edit-task-category');
@@ -11143,7 +11252,7 @@ function openAddTaskForm(defaultStatus, defaultProject, parentId, defaults) {
   titleInput.value = (defaults && defaults.title) || '';
   const addDescInput = form.querySelector('#add-task-description');
   addDescInput.value = (defaults && defaults.description) || '';
-  wireDescriptionPreview(addDescInput); // BT-462: フォームは使い回すため初回だけ被せ、開くたびに編集モードへ戻す
+  wireDescriptionPreview(addDescInput, { split: true }); // BT-462, BT-496(分割表示あり): フォームは使い回すため初回だけ被せ、開くたびに記憶したモードへ戻す
   if (addDescInput.resetDescriptionPreview) addDescInput.resetDescriptionPreview();
   form.querySelector('#add-task-assignee').value = '';
   form.querySelector('#add-task-start-date').value = '';

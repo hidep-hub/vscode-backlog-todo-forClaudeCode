@@ -8934,6 +8934,70 @@ body.weekly-resizing { user-select: none; cursor: col-resize; }
 .desc-zoom-inline { margin-left: auto; }
 
 /* ==========================================================================
+   BT-496: 説明欄の分割表示(編集 | ◫ | プレビュー)。編集とプレビューを左右に並べる。
+   分割中だけフォーム全体に .desc-split-layout が付き、①モーダル幅を広げる ②右カラム(ワークスペース・
+   ステータス・カテゴリ等)を説明欄の下へ回して4列に詰める。説明欄を横幅いっぱいに使うための組み替えで、
+   通常の編集/プレビューの配置は変えない。切り替えはJS(wireDescriptionPreview)。
+   ========================================================================== */
+:root { --desc-split-h: clamp(220px, 36vh, 480px); }
+
+.desc-preview-tab-split { display: inline-flex; align-items: center; padding: 2px 8px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.desc-preview-tab-split svg { display: block; }
+.desc-preview-tab.active.desc-preview-tab-split { border-color: var(--accent); }
+.desc-preview-tab:disabled { opacity: .25; cursor: not-allowed; }
+
+/* 説明欄のグループ: ラベルとツールバーは全幅、その下に textarea と プレビューを1:1で並べる。
+   既存の「説明欄をフォーム高さに合わせて広げる」指定(:has(#...-description))より後で、同じ強さに揃えて上書きする */
+.edit-task-layout .settings-group.desc-split-on:has(#edit-task-description),
+.add-task-form-wide .settings-group.desc-split-on:has(#add-task-description) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 12px;
+  align-content: start;
+  flex: none;
+}
+.settings-group.desc-split-on > label,
+.settings-group.desc-split-on > .desc-preview-bar { grid-column: 1 / -1; }
+/* 左右とも同じ高さに固定し、はみ出す分はそれぞれの中でスクロールする(スクロール同期の前提) */
+.edit-task-layout .desc-split-on > #edit-task-description,
+.add-task-form-wide .desc-split-on > #add-task-description,
+.settings-group.desc-split-on > .desc-preview-pane {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: var(--desc-split-h);
+  min-height: 0;
+  max-height: none;
+  align-self: start;
+  resize: none;
+}
+
+/* フォーム全体: 縦に積み、右カラムは説明欄の下で4列のグリッドにする */
+.detail-layout.desc-split-layout { flex-direction: column; align-items: stretch; gap: 0; }
+.detail-layout.desc-split-layout > .detail-main { flex: none; }
+.detail-layout.desc-split-layout > .detail-side {
+  flex: none;
+  min-width: 0;
+  padding: 12px 0 0;
+  border-left: none;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 12px;
+  align-content: start;
+}
+/* 幅が要る項目は2列ぶん使う */
+.desc-split-layout > .detail-side > #edit-task-completed-group,
+.desc-split-layout > .detail-side > #add-task-completed-group,
+.desc-split-layout > .detail-side > .settings-group:has(#edit-task-parent-field),
+.desc-split-layout > .detail-side > .settings-group:has(#add-task-parent-field),
+.desc-split-layout > .detail-side > .settings-group:has(#add-task-tags) { grid-column: span 2; }
+
+/* モーダル幅: 左右に割っても1枚が窄くならないよう広げる。EPICの編集(.modal-wide)と2ペイン表示(ペイン幅いっぱい)は対象外 */
+.modal-overlay:not(.detail-docked) .modal-content.detail-modal-content:not(.modal-wide):has(.desc-split-layout) { max-width: 1180px; }
+.add-task-modal.add-task-form-wide:has(.desc-split-layout) { max-width: 1100px; }
+
+/* ==========================================================================
    BM-153: 2ペイン表示（ボード 2/3 ＋ 詳細 1/3）
    詳細モーダルの分割ボタンを押すと、モーダル(.modal-overlay)が .detail-docked になって
    #detail-pane へ移り、ボードと並んで表示される。押す前は従来どおりのモーダル。
