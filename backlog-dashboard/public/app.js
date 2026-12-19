@@ -148,6 +148,11 @@ let todayFilterActive = localStorage.getItem('todayFilterActive') === 'true';
 let doneTodayOnly = localStorage.getItem('doneTodayOnly') === 'true'; // 完了カラム「本日完了だけ」表示（達成感モード）
 let modalParentEpic = null; // 子タスク詳細表示中の親Epic（戻る用）
 let expandedCols = new Set(); // 完了カラム等で「他N件」を展開表示中のカラムID
+// BT-499: 画面に配信するboardの完了列は、直近BOARD_DONE_DAYS日(今日を含むJST)の完了だけに間引かれている。
+// 過去分は「他N件」を押した時にGET /api/done-itemsで取り、スコープ(ワークスペース名/'*'=全体)ごとに保持する。
+const BOARD_DONE_DAYS = 2;
+const DONE_PAST_PAGE_SIZE = 100;
+const donePastCache = new Map(); // scopeKey -> { items: [], nextOffset: number|null, loading: boolean }
 // BM-049: All Projects時のかんばん表示モード。'lane' = ワークスペース別レーン表示、'flat' = 従来の横断ボード。
 // レーン表示が意味を持つのは currentFilter === '' の時だけ。
 let boardLaneMode = localStorage.getItem('boardLaneMode') || 'lane';
@@ -718,7 +723,7 @@ workspaceCreateSubmitEl.addEventListener('click', async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || '作成に失敗しました');
     // WS配信より先にセレクトを再描画するため、最新のboardを取り直して新ワークスペースを選択状態にする
-    const board = await (await fetch('/api/board')).json();
+    const board = await (await fetch(`/api/board?doneDays=${BOARD_DONE_DAYS}`)).json();
     currentBoardData = board;
     populateSettingsWorkspaceSelect(data.name || file);
     onSettingsWorkspaceChanged();
@@ -2321,12 +2326,8 @@ function fillProductMenuStats(content) {
   const statsEl = content.querySelector('#product-menu-stats');
   if (!statsEl || !lastBoardData) return;
   const byProject = {};
-  for (const col of lastBoardData.columns) {
-    for (const item of col.items) {
-      if (item.parentId || !item.project || !PRODUCT_MENU_STAT_CODES.includes(item.statusCode)) continue;
-      const row = byProject[item.project] || (byProject[item.project] = { do: 0, ready: 0, todo: 0, done: 0 });
-      row[item.statusCode]++;
-    }
+  for (const [proj, c] of Object.entries(boardProjectCounts(lastBoardData))) {
+    byProject[proj] = { do: c.do || 0, ready: c.ready || 0, todo: c.todo || 0, done: c.done || 0 };
   }
   const sum = (row) => PRODUCT_MENU_STAT_CODES.reduce((s, code) => s + row[code], 0);
   const remaining = (row) => row.do + row.ready + row.todo;
@@ -2955,6 +2956,10 @@ function computeBoardLaneOrder(data) {
       if (!prev || ts > prev) latestByProject.set(item.project, ts);
     }
   }
+  // BT-499: 完了列を間引くと、古い完了しか無いワークスペースがitemから消えるため、件数のあるものはレーンに残す
+  for (const [proj, c] of Object.entries(data.workspaceCounts || {})) {
+    if (!latestByProject.has(proj) && ((c.do || 0) + (c.ready || 0) + (c.todo || 0) + (c.done || 0)) > 0) latestByProject.set(proj, '');
+  }
   return [...latestByProject.keys()].sort((a, b) => {
     const tsCmp = (latestByProject.get(b) || '').localeCompare(latestByProject.get(a) || '');
     if (tsCmp !== 0) return tsCmp;
@@ -3430,7 +3435,10 @@ function updateProjectFilter(projects) {
 // BM-029: ワークスペース絞り込みドロップダウンのDO/READY/TODO/DONE件数を再計算して描画し直す。
 // proj-badge集計(renderBoard内)と同じ考え方: 親EPICは実効ステータスで1件、
 // parentIdを持つ個別完了子表示は対象外（親が丸ごとDONEになった時点で親側が1件カウントされる）。
-function renderWsFilterCounts(data) {
+// BT-499: ワークスペース別のDO/READY/TODO/DONE件数。完了列は間引かれているため、サーバーが数えた
+// workspaceCountsを使う(無い場合だけ、従来どおりitemから数える)。
+function boardProjectCounts(data) {
+  if (data && data.workspaceCounts) return data.workspaceCounts;
   const counts = {};
   for (const col of data.columns) {
     for (const item of col.items) {
@@ -3440,6 +3448,11 @@ function renderWsFilterCounts(data) {
       counts[item.project][item.statusCode]++;
     }
   }
+  return counts;
+}
+
+function renderWsFilterCounts(data) {
+  const counts = boardProjectCounts(data);
   wsFilterCounts = counts;
   wsFilterMainDropdown.render();
   if (wsFilterPlanDropdown) wsFilterPlanDropdown.render();
@@ -3465,6 +3478,7 @@ function connect() {
     try {
       const data = JSON.parse(event.data);
       currentBoardData = data;
+      pruneDonePastCache(data);
 
       // workspaceFilterMap を初回受信時に解決
       if (data.workspaceFilterMap && !workspaceFilterMap) {
@@ -3640,6 +3654,90 @@ function renderRunningStrip(data) {
 
 // --- Render: Board ---
 let lastBoardData = null;
+
+// BT-499: 完了列の過去分(boardから間引かれた分)の取得・保持。
+function donePastKey(project) { return project || '*'; }
+
+function donePastItemsFor(project) {
+  const st = donePastCache.get(donePastKey(project));
+  if (!st) return [];
+  return project ? st.items.filter(item => item.project === project) : st.items;
+}
+
+// 間引かれた件数(サーバーが返すhiddenByProject)から、取得済みの分を引いた「まだ読んでいない件数」
+function donePastRemaining(col, project, loadedCount) {
+  const hiddenMap = col.hiddenByProject || {};
+  const hidden = project ? (hiddenMap[project] || 0) : Object.values(hiddenMap).reduce((a, b) => a + b, 0);
+  const st = donePastCache.get(donePastKey(project));
+  if (st && st.nextOffset === null) return 0; // 最後まで読み込み済み
+  return Math.max(0, hidden - loadedCount);
+}
+
+// 完了日の新しい順(boardの完了列と同じ並び)で、重複idを除いて足し合わせる
+function mergeDoneItems(items, past) {
+  const seen = new Set(items.map(item => item.id));
+  const merged = items.concat(past.filter(item => !seen.has(item.id)));
+  merged.sort((a, b) => {
+    const dateCmp = (b.completedDate || '0000-00-00').localeCompare(a.completedDate || '0000-00-00');
+    if (dateCmp !== 0) return dateCmp;
+    if (a.completedTs && b.completedTs) {
+      const tsCmp = b.completedTs.localeCompare(a.completedTs);
+      if (tsCmp !== 0) return tsCmp;
+    }
+    return (b.id || '').localeCompare(a.id || '');
+  });
+  return merged;
+}
+
+async function loadDonePast(project) {
+  const key = donePastKey(project);
+  const st = donePastCache.get(key) || { items: [], nextOffset: 0, loading: false };
+  donePastCache.set(key, st);
+  if (st.loading || st.nextOffset === null) return;
+  st.loading = true;
+  try {
+    const qs = new URLSearchParams({ doneDays: String(BOARD_DONE_DAYS), offset: String(st.nextOffset), limit: String(DONE_PAST_PAGE_SIZE) });
+    const file = project ? ((currentBoardData && currentBoardData.projectFileMap) || {})[project] : '';
+    if (file) qs.set('workspace', file);
+    const res = await fetch(`/api/done-items?${qs.toString()}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const page = await res.json();
+    const known = new Set(st.items.map(item => item.id));
+    st.items = st.items.concat(page.items.filter(item => !known.has(item.id)));
+    st.nextOffset = page.nextOffset;
+  } catch (e) {
+    console.error('[app] failed to load past done items:', e);
+  } finally {
+    st.loading = false;
+    if (lastBoardData) renderBoard(lastBoardData);
+  }
+}
+
+// board更新を受けた時、取得済みの過去分のうち「いま完了列に無い(再オープン・完了日の修正など)」ものを捨てる。
+function pruneDonePastCache(data) {
+  if (donePastCache.size === 0 || !data || !data.columns) return;
+  const active = new Set();
+  for (const col of data.columns) {
+    for (const item of col.items) {
+      if (col.id === 'done') { active.add(item.id); continue; }
+      active.add(item.id);
+      for (const child of (item.children || [])) if (child.statusCode !== 'done') active.add(child.id);
+    }
+  }
+  for (const st of donePastCache.values()) st.items = st.items.filter(item => !active.has(item.id));
+}
+
+// board上のitem検索用。画面のboardに加えて、取得済みの過去の完了分・週次計画/ガント用の全量boardも探す(BT-499)
+function allBoardColumns() {
+  const cols = (currentBoardData && currentBoardData.columns) || [];
+  const extra = [];
+  for (const st of donePastCache.values()) extra.push(...st.items);
+  if (planFullBoard && planFullBoard.columns) {
+    for (const col of planFullBoard.columns) if (col.id === 'done') extra.push(...col.items);
+  }
+  if (extra.length === 0) return cols;
+  return cols.map(col => (col.id === 'done' ? { ...col, items: col.items.concat(extra) } : col));
+}
 // BM-058: 初回board受信時に一度だけ、中央のローディングダイアログを隠す
 function hideBoardInitialLoading() {
   const overlay = document.getElementById('board-initial-loading-overlay');
@@ -3716,6 +3814,14 @@ function renderBoard(data) {
     } else if (currentFilter) {
       items = items.filter(item => item.project === currentFilter);
     }
+    // BT-499: 間引かれた完了列は、取得済みの過去分を足し、まだ取っていない件数(doneRemaining)を求める
+    const doneScopeProject = laneKey !== null ? laneKey : currentFilter;
+    let doneRemaining = 0;
+    if (col.id === 'done' && col.hiddenByProject) {
+      const past = donePastItemsFor(doneScopeProject);
+      if (past.length > 0) items = mergeDoneItems(items, past);
+      doneRemaining = donePastRemaining(col, doneScopeProject, past.length);
+    }
     if (todayFilterActive) {
       // Epicの今日やるは子タスクの集約だけを正とする。旧データに親自身の
       // todayFlagが残っていても、ピン数0のEpicをフィルタ結果へ混ぜない。
@@ -3743,7 +3849,7 @@ function renderBoard(data) {
     const defaultLimit = col.limit || null;
     const limitKey = 'colLimit_' + col.id;
     const currentLimit = defaultLimit ? parseInt(localStorage.getItem(limitKey) || defaultLimit, 10) : null;
-    const totalBeforeLimit = items.length;
+    const totalBeforeLimit = items.length + doneRemaining;
     // 完了カラム（compact）は超過分を「他N件」まとめカードで畳む。展開中は全件表示。
     // 「本日完了だけ」表示中はlimitを無視して全件出す（達成の可視化が目的）。
     const isExpanded = expandedCols.has(col.id);
@@ -3934,10 +4040,11 @@ function renderBoard(data) {
       // 親Epicの詳細（ミニボード）をこのカードをハイライトした状態で開く
       const parentEpicLinkEl = card.querySelector('.parent-epic-link');
       if (parentEpicLinkEl) {
-        parentEpicLinkEl.addEventListener('click', (e) => {
+        parentEpicLinkEl.addEventListener('click', async (e) => {
           e.stopPropagation();
           e.preventDefault();
-          const epic = findItemById(item.parentId);
+          // BT-499: 完了列から間引かれた古いEPICは画面のboardに無いため、その時は詳細APIから取る
+          const epic = findItemById(item.parentId) || await fetchTaskDetail(item.parentId);
           if (!epic) return;
           expandedMiniCols.add('done'); // 完了済みの対象子タスクがlimitで隠れないようにする
           pendingHighlightChildId = item.id;
@@ -3965,9 +4072,18 @@ function renderBoard(data) {
         summary.addEventListener('click', () => {
           expandedCols.add(col.id);
           renderBoard(lastBoardData);
+          if (doneRemaining > 0 && donePastItemsFor(doneScopeProject).length === 0) loadDonePast(doneScopeProject);
         });
         body.appendChild(summary);
       } else if (isExpanded && currentLimit && totalBeforeLimit > currentLimit) {
+        if (doneRemaining > 0) {
+          const more = document.createElement('div');
+          more.className = 'card card-compact card-summary';
+          more.innerHTML = `<span class="summary-label">さらに${Math.min(DONE_PAST_PAGE_SIZE, doneRemaining)}件を読み込む（残り ${doneRemaining} 件）</span><span class="summary-chevron">▾</span>`;
+          more.title = '過去の完了タスクを続けて読み込む';
+          more.addEventListener('click', () => loadDonePast(doneScopeProject));
+          body.appendChild(more);
+        }
         const collapse = document.createElement('div');
         collapse.className = 'card card-compact card-summary card-summary-collapse';
         collapse.innerHTML = `<span class="summary-label">折りたたむ</span><span class="summary-chevron">▴</span>`;
@@ -4084,11 +4200,9 @@ function renderBoard(data) {
     // BT-341: 集計対象はバッジ設定メニューで選んだモード。親に紐づく完了子の個別表示(parentIdあり)は除外する。
     const badgeCodes = BADGE_MODES[badgeMode].codes;
     const badgeCounts = {};
-    for (const col of data.columns) {
-      for (const item of col.items) {
-        if (item.parentId || !item.project || !badgeCodes.includes(item.statusCode)) continue;
-        badgeCounts[item.project] = (badgeCounts[item.project] || 0) + 1;
-      }
+    for (const [proj, c] of Object.entries(boardProjectCounts(data))) {
+      const n = badgeCodes.reduce((sum, code) => sum + (c[code] || 0), 0);
+      if (n > 0) badgeCounts[proj] = n;
     }
     const entries = Object.entries(badgeCounts)
       .filter(([, count]) => count > 0)
@@ -5981,12 +6095,50 @@ function planFindItem(id) {
   return null;
 }
 
+// BT-499: 週次計画・ガントは完了済みも使うため、画面用に完了列を間引いたboardではなく、開いた時に
+// 取得する全量board(GET /api/board。ワークスペース選択中はそのワークスペースだけ)を使う。
+// 取得できるまで(初回)は画面用boardで描き、届いたら描き直す。WS更新を受けたら取り直す。
+let planFullBoard = null;
+let planFullBoardKey = null;
+let planFullBoardStale = true;
+let planFullBoardLoading = false;
+
+function planScopeKey() { return currentFilter || '*'; }
+
+function planDataSource() {
+  ensurePlanFullBoard();
+  return planFullBoard && planFullBoardKey === planScopeKey() ? planFullBoard : lastBoardData;
+}
+
+async function ensurePlanFullBoard() {
+  const key = planScopeKey();
+  if (planFullBoardLoading) return;
+  if (planFullBoard && planFullBoardKey === key && !planFullBoardStale) return;
+  planFullBoardLoading = true;
+  planFullBoardStale = false;
+  try {
+    const file = currentFilter ? ((currentBoardData && currentBoardData.projectFileMap) || {})[currentFilter] : '';
+    const res = await fetch(file ? `/api/board?workspace=${encodeURIComponent(file)}` : '/api/board');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    planFullBoard = await res.json();
+    planFullBoardKey = key;
+  } catch (e) {
+    console.error('[app] failed to load full board for plan/gantt:', e);
+    planFullBoardStale = true;
+  } finally {
+    planFullBoardLoading = false;
+    const overlay = document.getElementById('plan-board-overlay');
+    if (planFullBoardKey === key && overlay && overlay.classList.contains('active')) renderPlanBoard();
+  }
+}
+
 // メインボードの全カラムからトップレベルitemを収集（parentId付き=完了子タスクの重複表示はスキップ、フィルタはヘッダーのワークスペース選択に追従）
 function planCollectItems() {
-  if (!lastBoardData || !lastBoardData.columns) return [];
+  const source = planDataSource();
+  if (!source || !source.columns) return [];
   const result = [];
   const seen = new Set();
-  for (const col of lastBoardData.columns) {
+  for (const col of source.columns) {
     for (const item of col.items) {
       if (!item.id || item.id === '-') continue;
       if (item.parentId) continue; // 親側children配列で既にカウント済み
@@ -6728,6 +6880,7 @@ function categoryBadgeHtml(name, opts) {
 }
 
 function openPlanBoard() {
+  planFullBoardStale = true; // 開くたびに全量boardを取り直す(BT-499)
   const overlay = getOrCreatePlanBoardModal();
   planRefreshCategoryColors();
   if (wsFilterPlanDropdown) wsFilterPlanDropdown.render(); // 開くたびに現在のcurrentFilter/件数で描画し直す
@@ -6748,7 +6901,10 @@ function closePlanBoard() {
 //  WS更新が届いたこのタイミングで改めて描画し直すことで実際の反映を保証する)
 function refreshPlanBoardIfOpen() {
   const overlay = document.getElementById('plan-board-overlay');
-  if (overlay && overlay.classList.contains('active')) renderPlanBoard();
+  if (overlay && overlay.classList.contains('active')) {
+    planFullBoardStale = true; // WS更新のたびに、完了済みを含む全量boardも取り直す(BT-499)
+    renderPlanBoard();
+  }
 }
 
 // --- Today Flag Toggle ---
@@ -7105,7 +7261,7 @@ function closeModal() {
 
 function findItemById(id) {
   if (!currentBoardData) return null;
-  for (const col of currentBoardData.columns) {
+  for (const col of allBoardColumns()) {
     for (const item of col.items) {
       if (item.id === id) return item;
     }
@@ -7116,7 +7272,7 @@ function findItemById(id) {
 // 子タスクはトップレベルitemではなく親の children に入っているため、親を辿って探す
 function findChildItemById(id) {
   if (!currentBoardData) return null;
-  for (const col of currentBoardData.columns) {
+  for (const col of allBoardColumns()) {
     for (const item of col.items) {
       const child = (item.children || []).find((c) => c.id === id);
       if (child) return child;
@@ -7128,7 +7284,7 @@ function findChildItemById(id) {
 // BM-066: 子タスクIDから、それを含む親Epic itemを探す（URL起動時にEPIC＋ハイライトで開くため）
 function findParentEpicOfChildId(id) {
   if (!currentBoardData) return null;
-  for (const col of currentBoardData.columns) {
+  for (const col of allBoardColumns()) {
     for (const item of col.items) {
       if ((item.children || []).some((c) => c.id === id)) return item;
     }
@@ -10271,7 +10427,7 @@ function collectParentCandidates(project, excludeId) {
 // taskIdの現在の親IDを返す（詳細取得したitemにはparentIdが無いため、ボード上のitemから辿る）
 function findParentIdOf(taskId) {
   if (!currentBoardData) return '';
-  for (const col of currentBoardData.columns) {
+  for (const col of allBoardColumns()) {
     for (const item of col.items) {
       if (item.id === taskId && item.parentId) return item.parentId;
       if (item.children && item.children.some(c => c.id === taskId)) return item.id;

@@ -27,7 +27,7 @@ clone直後、およびリポジトリをpullした後は、リポジトリ直�
 1. `GET /api/health` で接続を確認する。
 2. `file`、未使用の2文字大文字 `prefix`、表示名、ワークスペースパスを確認する。
 3. UTF-8 JSONで `POST /api/create-workspace {file, prefix, name?, workspace?}` を1回実行する。
-4. `GET /api/board` の `workspaceMap` と、`POST /api/add-task` による採番を確認する。確認用タスクはAPIで削除する。
+4. `GET /api/board?doneDays=1` の `workspaceMap` と、`POST /api/add-task` による採番を確認する。確認用タスクはAPIで削除する。
 
 `config.json`、SQLite DB、または旧形式のファイルを直接編集しません。
 

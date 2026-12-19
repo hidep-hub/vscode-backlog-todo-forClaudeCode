@@ -8,7 +8,7 @@ const { WebSocketServer } = require('ws');
 const { spawn, execFileSync, execFile } = require('child_process');
 const githubClient = require('./github-client');
 const { getDb } = require('./db/connection');
-const { buildBoardFromDb, buildTaskDetail, buildSearchResults, buildWorkspaceCounts } = require('./db/board');
+const { buildBoardFromDb, buildDoneItemsPage, doneSinceDate, buildTaskDetail, buildSearchResults, buildWorkspaceCounts } = require('./db/board');
 const { buildActivity } = require('./db/activity');
 const tasksRepo = require('./db/tasks-repo');
 const categoriesRepo = require('./db/categories-repo');
@@ -680,14 +680,29 @@ const MIME = {
 // をここでマージする。
 // BM-065: workspace(config.projects[].file)を指定すると、そのワークスペース分のみに絞った
 // board(description列を含まない軽量版)を返す。省略時は従来通り全ワークスペース分(All Projects)。
-// WebSocketのbroadcast(buildBoard())は常に全量配信のまま(ワークスペース別配信は今回スコープ外、
+// WebSocketのbroadcast(buildBoardForClients())は常に全量配信のまま(ワークスペース別配信は今回スコープ外、
 // BM-065説明欄の方針Aに従う)なので、ここでのworkspace絞り込みはGET /api/boardの
 // クエリパラメータ経由の呼び出しでのみ使われる。
-function buildBoard(workspace = null) {
+// BT-499: options.doneDays(1以上の整数)を渡すと、完了列は直近doneDays日(今日を含むJST)に完了したものだけを載せる。
+// 画面(WebSocket)用。省略時は従来どおり全件(GET /api/boardの互換)。
+// workspaceCountsはワークスペース別のDO/READY/TODO/DONE件数(親EPICは実効ステータスで1件)。
+// 完了列を間引いてもバッジ等の件数が変わらないよう、itemの数え上げではなくこの値を使う。
+/**
+ * doneDaysクエリ値を解釈する(BT-499)。未指定はnull(間引かない)、不正値はfalse、正常なら整数。
+ */
+function parseDoneDays(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 3650 ? n : false;
+}
+
+function buildBoard(workspace = null, options = {}) {
   const db = getDb(BACKLOG_DIR);
-  const dbBoard = buildBoardFromDb(db, config, workspace);
+  const doneSince = options.doneDays ? doneSinceDate(options.doneDays) : null;
+  const dbBoard = buildBoardFromDb(db, config, workspace, { doneSince });
   return {
     ...dbBoard,
+    workspaceCounts: buildWorkspaceCounts(db, config),
     workspaceMap: getWorkspaceMap(),
     workspaceRepoMap: getWorkspaceRepoMap(),
     workspaceSummaryMap: getWorkspaceSummaryMap(),
@@ -695,6 +710,12 @@ function buildBoard(workspace = null) {
     projectFileMap: getProjectFileMap(),
     projectPrefixMap: getProjectPrefixMap(),
   };
+}
+
+// 画面(WebSocket)へ配信するboard。完了列は直近BOARD_DONE_DAYS日分だけ載せる(BT-499)。
+const BOARD_DONE_DAYS = 2; // 昨日と今日
+function buildBoardForClients() {
+  return buildBoard(null, { doneDays: BOARD_DONE_DAYS });
 }
 
 // プロジェクト表示名 → ワークスペースパスのマッピングを返す
@@ -792,7 +813,7 @@ const publicDir = path.join(__dirname, 'public');
 const handleTagsApi = createTagsApi({
   getDb: () => getDb(BACKLOG_DIR),
   readRequestBody,
-  onChange: () => broadcast(buildBoard()),
+  onChange: () => broadcast(buildBoardForClients()),
 });
 
 // タスクコメントAPI(BM-136)。コメントの追加・削除はカードの1行表示(boardのlatestComment)に
@@ -800,7 +821,7 @@ const handleTagsApi = createTagsApi({
 const handleCommentsApi = createCommentsApi({
   getDb: () => getDb(BACKLOG_DIR),
   readRequestBody,
-  onChange: () => broadcast(buildBoard()),
+  onChange: () => broadcast(buildBoardForClients()),
 });
 
 // カテゴリAPI(BM-105)。カテゴリ操作(改名/削除/統合)はtasks.categoryを書き換えboard表示に
@@ -808,7 +829,7 @@ const handleCommentsApi = createCommentsApi({
 const handleCategoriesApi = createCategoriesApi({
   getDb: () => getDb(BACKLOG_DIR),
   readRequestBody,
-  onChange: () => broadcast(buildBoard()),
+  onChange: () => broadcast(buildBoardForClients()),
 });
 
 // 外部ITS(Redmine/GitLab)連携の設定API(BM-071)。GitHubの設定済み判定は既存のgetGithubSettings()
@@ -821,7 +842,7 @@ const handleItsSettingsApi = createItsSettingsApi({
     const settings = getGithubSettings(prefix);
     return { configured: !!(settings.repoUrl && settings.hasToken) };
   },
-  onChange: () => broadcast(buildBoard()),
+  onChange: () => broadcast(buildBoardForClients()),
 });
 
 // エージェント運用ルールの同期状況の確認・同期API(BT-439。画面専用)。
@@ -837,7 +858,7 @@ const handleItsImportApi = createItsImportApi({
   getDb: () => getDb(BACKLOG_DIR),
   tasksRepo,
   readRequestBody,
-  onChange: () => broadcast(buildBoard()),
+  onChange: () => broadcast(buildBoardForClients()),
 });
 
 // 外部ITS(現時点ではRedmineのみ)の個別タスクへの紐づけAPI(BM-126)。GitHubのgithub-link-issue相当。
@@ -847,7 +868,7 @@ const handleItsLinkApi = createItsLinkApi({
   getDb: () => getDb(BACKLOG_DIR),
   tasksRepo,
   readRequestBody,
-  onChange: () => broadcast(buildBoard()),
+  onChange: () => broadcast(buildBoardForClients()),
 });
 
 function serveStatic(req, res) {
@@ -1199,10 +1220,45 @@ function serveStatic(req, res) {
   // API: GET /api/board?workspace=xxx (BM-065: workspace指定時はそのワークスペース分のみに
   // 絞った軽量board(description列を含まない)を返す。省略時は従来通り全ワークスペース分)
   if (req.url && req.url.split('?')[0] === '/api/board' && req.method === 'GET') {
-    const workspaceParam = new URL(req.url, 'http://localhost').searchParams.get('workspace');
-    const board = buildBoard(workspaceParam || null);
+    const boardParams = new URL(req.url, 'http://localhost').searchParams;
+    const workspaceParam = boardParams.get('workspace');
+    // BT-499: doneDays=N(1以上の整数)で完了列を直近N日分に間引く。省略時は従来どおり全件。
+    const doneDays = parseDoneDays(boardParams.get('doneDays'));
+    if (doneDays === false) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'invalid_done_days', message: 'doneDaysは1以上3650以下の整数で指定してください' }));
+      return;
+    }
+    const board = buildBoard(workspaceParam || null, { doneDays });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(board));
+    return;
+  }
+
+  // API: GET /api/done-items?doneDays=2&workspace=<file>&offset=0&limit=100 (BT-499)
+  // boardから間引いた過去の完了item(直近doneDays日より前に完了したもの)を、新しい順にページ単位で返す。
+  // doneDaysは省略時BOARD_DONE_DAYS。limitは1〜500(省略時100)。
+  if (req.url && req.url.split('?')[0] === '/api/done-items' && req.method === 'GET') {
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    const parsedDoneDays = parseDoneDays(params.get('doneDays'));
+    const doneDays = parsedDoneDays === null ? BOARD_DONE_DAYS : parsedDoneDays;
+    const workspace = params.get('workspace') || null;
+    const offset = params.has('offset') ? Number(params.get('offset')) : 0;
+    const limit = params.has('limit') ? Number(params.get('limit')) : 100;
+    if (doneDays === false || !Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'invalid_request', message: 'doneDays/offset/limitの指定が不正です' }));
+      return;
+    }
+    if (workspace && !(config.projects || []).some(p => p.file === workspace)) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'unknown_workspace', message: `未登録のワークスペースです: ${workspace}` }));
+      return;
+    }
+    const db = getDb(BACKLOG_DIR);
+    const page = buildDoneItemsPage(db, config, workspace, { doneSince: doneSinceDate(doneDays), offset, limit });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(page));
     return;
   }
 
@@ -1318,7 +1374,7 @@ function serveStatic(req, res) {
 
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, actor: actionActor }));
-      broadcast(buildBoard());
+      broadcast(buildBoardForClients());
 
       if (isCompleting && existing.github_issue_number && project) {
         // updateStatus済み(自身はdone)の状態で、同じissueを共有する他タスクの完了状況からcloseするか決める(BM-158)
@@ -1346,7 +1402,7 @@ function serveStatic(req, res) {
         tasksRepo.reorder(db, orderedIds);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true }));
-        broadcast(buildBoard());
+        broadcast(buildBoardForClients());
       } catch (e) {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: e.message }));
@@ -1389,7 +1445,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, taskId, pinned, actor: actionActor, affectedTaskIds: children.length > 0 ? children.map(child => child.display_id) : [taskId] }));
-      broadcast(buildBoard());
+      broadcast(buildBoardForClients());
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -1417,7 +1473,7 @@ function serveStatic(req, res) {
       tasksRepo.setRunning(db, existing.workspace, taskId, running, actionActor);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, taskId, running, actor: actionActor }));
-      broadcast(buildBoard());
+      broadcast(buildBoardForClients());
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -1436,7 +1492,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, columns: result.columns }));
-      broadcast(buildBoard());
+      broadcast(buildBoardForClients());
     }).catch(() => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -1551,7 +1607,7 @@ function serveStatic(req, res) {
           res.end(JSON.stringify({
             ok: true, issueNumber: issue.number, issueUrl: issue.html_url, subIssues, failedChildIds,
           }));
-          broadcast(buildBoard());
+          broadcast(buildBoardForClients());
         })
         .catch((e) => {
           res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1626,7 +1682,7 @@ function serveStatic(req, res) {
           tasksRepo.setGithubLink(db, taskId, issue.number, issue.html_url, actor);
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: true, issueNumber: issue.number, issueUrl: issue.html_url, sharedWith }));
-          broadcast(buildBoard());
+          broadcast(buildBoardForClients());
         })
         .catch((e) => {
           res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1663,7 +1719,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, issueNumber: previous }));
-      broadcast(buildBoard());
+      broadcast(buildBoardForClients());
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -1827,7 +1883,7 @@ function serveStatic(req, res) {
           }
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: true, added, skipped }));
-          if (added > 0) broadcast(buildBoard());
+          if (added > 0) broadcast(buildBoardForClients());
         })
         .catch((e) => {
           res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1907,7 +1963,7 @@ function serveStatic(req, res) {
         });
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, id: created.display_id }));
-        broadcast(buildBoard());
+        broadcast(buildBoardForClients());
       } catch (e) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: e.message }));
@@ -1978,7 +2034,7 @@ function serveStatic(req, res) {
       if (result.success) {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, file: result.file, prefix: result.prefix, name: result.name, workspace: result.workspace }));
-        const board = buildBoard();
+        const board = buildBoardForClients();
         broadcast(board);
       } else {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2002,7 +2058,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, project: result.project, summary: result.summary }));
-      broadcast(buildBoard());
+      broadcast(buildBoardForClients());
     }).catch(() => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -2032,7 +2088,7 @@ function serveStatic(req, res) {
       if (attached.length > 0) {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, attached, failed }));
-        broadcast(buildBoard());
+        broadcast(buildBoardForClients());
       } else {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: failed[0] ? failed[0].error : 'attach failed', failed }));
@@ -2062,7 +2118,7 @@ function serveStatic(req, res) {
       tasksRepo.detachFromParent(db, taskId);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, id: taskId }));
-      broadcast(buildBoard());
+      broadcast(buildBoardForClients());
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -2084,7 +2140,7 @@ function serveStatic(req, res) {
         const result = tasksRepo.moveWorkspace(db, taskId, targetFile, config.projects);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, oldId: result.oldId, newId: result.newId, targetFile: result.targetFile }));
-        broadcast(buildBoard());
+        broadcast(buildBoardForClients());
       } catch (e) {
         const statusCode = e.code === 'has_children' ? 409 : 404;
         res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2111,7 +2167,7 @@ function serveStatic(req, res) {
       try {
         const result = tasksRepo.appendDescription(getDb(BACKLOG_DIR), taskId, text, { timestamp, actor });
         send(200, { ok: true, ...result });
-        broadcast(buildBoard());
+        broadcast(buildBoardForClients());
       } catch (e) {
         const status = e.code === 'not_found' ? 404 : (e.code === 'invalid_text' || e.code === 'invalid_timestamp') ? 400 : 500;
         send(status, { error: e.code || 'internal_error', message: e.message });
@@ -2203,7 +2259,7 @@ function serveStatic(req, res) {
       if (artifacts !== undefined) tasksRepo.setArtifacts(db, taskId, artifacts);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true }));
-      broadcast(buildBoard());
+      broadcast(buildBoardForClients());
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -2232,7 +2288,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, succeeded, failed }));
-      if (succeeded.length > 0) broadcast(buildBoard());
+      if (succeeded.length > 0) broadcast(buildBoardForClients());
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -2253,7 +2309,7 @@ function serveStatic(req, res) {
         tasksRepo.softDelete(db, taskId);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true }));
-        broadcast(buildBoard());
+        broadcast(buildBoardForClients());
       } catch (e) {
         const statusCode = e.code === 'has_children' ? 409 : 404;
         res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2314,7 +2370,7 @@ function broadcast(data) {
 wss.on('connection', (ws) => {
   console.log('[ws] Client connected');
   // 接続時に現在のボードを送信
-  const board = buildBoard();
+  const board = buildBoardForClients();
   ws.send(JSON.stringify(board));
 });
 

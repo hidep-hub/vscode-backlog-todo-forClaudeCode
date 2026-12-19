@@ -42,7 +42,7 @@ curl -sS -X POST "$BASE/api/add-task" -H 'Content-Type: application/json' --data
 - `project`には、プレフィクス（`BM`など）ではなく **ワークスペース名（`projects[].file`の値。例 `backlog-todo-multi`。ID接頭辞は`BM`）** を渡す。
 - **どのワークスペースに起票するかは、ユーザーに確認する。勝手に決めない。** セッション内で一度決まったら、同じものを使い続ける。
 - ユーザーが既存のタスクID（例 `BM-123`）を指定した場合は、新規起票せず、そのタスクにコメントと説明欄への追記を行う。
-- 一覧が必要な時は `curl -sS "$BASE/api/board"` の `workspaceMap` のキーを見る（応答が大きいので、使い終わったら捨てる）。
+- 一覧が必要な時は `curl -sS "$BASE/api/board?doneDays=1"` の `workspaceMap` のキーを見る（`doneDays=1`で完了列を今日の分だけに絞れて応答が小さくなる。使い終わったら捨てる）。
 
 ## 依頼を受けたら、起票の前に過去を探す（2026-12-02 追加）
 ユーザーの言うことは、過去の作業とつながっていることが多い。
