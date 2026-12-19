@@ -153,6 +153,11 @@ let expandedCols = new Set(); // 完了カラム等で「他N件」を展開表�
 const BOARD_DONE_DAYS = 2;
 const DONE_PAST_PAGE_SIZE = 100;
 const donePastCache = new Map(); // scopeKey -> { items: [], nextOffset: number|null, loading: boolean }
+// BT-498: ホーム画面(ワークスペースカード)。サーバーは接続時にoverview(件数・実行中・ピン等の軽量な概要)だけを送り、
+// boardは画面が{type:'subscribe', scope}で範囲(ワークスペースのfile名 / '*'=全体)を指定した時だけ送る。
+const HOME_VALUE = '__home__';
+let viewMode = null; // 'home' | 'board'。最初のoverviewを受け取るまでnull
+let overviewData = null;
 // BM-049: All Projects時のかんばん表示モード。'lane' = ワークスペース別レーン表示、'flat' = 従来の横断ボード。
 // レーン表示が意味を持つのは currentFilter === '' の時だけ。
 let boardLaneMode = localStorage.getItem('boardLaneMode') || 'lane';
@@ -264,6 +269,21 @@ function resolveInitialFilter() {
   if (stored !== null) return stored; // '' (All) も含めて記憶を尊重
   // sessionStorage未設定 → URLパラメータから初期値を決定
   return wsDefaultFilter;
+}
+
+/**
+ * 起動時の表示を決める (BT-498)。
+ * - 同じタブで前回選んだ表示(ホーム / ワークスペース / All)があればそれを復元する
+ * - 無ければ ?workspace= のワークスペース、それも無ければホーム(カード画面)
+ * 登録が無くなったワークスペースを指していた場合はホームにする。
+ */
+function resolveInitialView(projects) {
+  const stored = getSessionFilter();
+  const exists = (name) => !name || (projects || []).includes(name);
+  if (stored === HOME_VALUE) return { mode: 'home', filter: '' };
+  if (stored !== null) return exists(stored) ? { mode: 'board', filter: stored } : { mode: 'home', filter: '' };
+  if (wsDefaultFilter && exists(wsDefaultFilter)) return { mode: 'board', filter: wsDefaultFilter };
+  return { mode: 'home', filter: '' };
 }
 
 /**
@@ -2911,12 +2931,150 @@ async function launchBoardLaneWorkspace(btnEl, project, editor) {
 // メインボードの絞り込みを切り替える（ドロップダウン操作と、設定パネルでの保存の両方から使う）
 function applyMainFilter(project) {
   currentFilter = project;
+  viewMode = 'board';
+  showBoardView();
   if (wsFilterMainDropdown) wsFilterMainDropdown.render();
   if (wsFilterPlanDropdown) wsFilterPlanDropdown.render();
   applySettings();
   setSessionFilter(currentFilter); // ユーザー操作を記憶
-  if (currentBoardData) renderBoard(currentBoardData);
+  // BT-498: boardは購読範囲ごとに配信される。いま持っているboardが同じ範囲ならそのまま描き、違えば購読し直して届くのを待つ。
+  const scope = desiredScope();
+  if (currentBoardData && currentBoardData.type === 'board' && currentBoardData.scope === scope) {
+    renderBoard(currentBoardData);
+  } else {
+    showBoardLoading();
+    sendSubscribe();
+  }
   refreshPlanBoardIfOpen(); // BM-036: Plan Board(週次計画/ガント)が開いていれば絞り込み結果を反映する
+}
+
+// --- Home view (BT-498) ---
+const homeViewEl = document.getElementById('home-view');
+
+// いま画面が欲しいboardの購読範囲。null=ホーム表示中でboard不要 / '*'=全ワークスペース / それ以外はprojects[].file
+function desiredScope() {
+  if (viewMode !== 'board') return null;
+  if (!currentFilter) return '*';
+  const fileMap = (overviewData && overviewData.projectFileMap) || (currentBoardData && currentBoardData.projectFileMap) || {};
+  return fileMap[currentFilter] || '*';
+}
+
+function sendSubscribe() {
+  if (!ws || ws.readyState !== 1) return; // 接続前は、openイベントで送る
+  ws.send(JSON.stringify({ type: 'subscribe', scope: desiredScope() }));
+}
+
+function showBoardLoading() {
+  const overlay = document.getElementById('board-initial-loading-overlay');
+  if (overlay) overlay.hidden = false;
+}
+
+function showHomeView() {
+  hideBoardInitialLoading();
+  document.body.classList.add('is-home');
+  boardEl.hidden = true;
+  if (homeViewEl) homeViewEl.hidden = false;
+}
+
+function showBoardView() {
+  document.body.classList.remove('is-home');
+  boardEl.hidden = false;
+  if (homeViewEl) homeViewEl.hidden = true;
+}
+
+// ホーム表示中も、ヘッダやダイアログが使うマップ類(workspaceMap等)をcurrentBoardDataから引けるようにする。
+function homeBoardStub(overview) {
+  return {
+    columns: [], statuses: [], remainingByProject: {},
+    projects: overview.projects, workspaceMap: overview.workspaceMap, workspaceRepoMap: overview.workspaceRepoMap,
+    workspaceSummaryMap: overview.workspaceSummaryMap, workspaceFilterMap: overview.workspaceFilterMap,
+    projectFileMap: overview.projectFileMap, projectPrefixMap: overview.projectPrefixMap,
+    defaultWorkspaceParent: overview.defaultWorkspaceParent, workspaceCounts: overview.workspaceCounts,
+  };
+}
+
+function goHome() {
+  if (viewMode === 'home') return;
+  viewMode = 'home';
+  currentFilter = '';
+  setSessionFilter(HOME_VALUE);
+  sendSubscribe(); // scope=null: boardの配信を止める
+  if (overviewData) {
+    currentBoardData = homeBoardStub(overviewData);
+    renderWsFilterCounts(overviewData);
+    renderProjectBadges(overviewData);
+  }
+  showHomeView();
+  renderHomeView();
+  if (wsFilterMainDropdown) wsFilterMainDropdown.render();
+  if (wsFilterPlanDropdown) wsFilterPlanDropdown.render();
+  applySettings();
+}
+
+function togglePinWorkspace(file) {
+  fetch('/api/toggle-workspace-pin', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file }),
+  }).catch(e => console.error('[home] pin toggle failed:', e));
+}
+
+function renderHomeView() {
+  if (!homeViewEl || homeViewEl.hidden || !overviewData) return;
+  const { pinned, others } = homeLogic.splitWorkspaces(overviewData);
+  const ctx = {
+    escapeHtml,
+    agentMeta: runningAgentMeta,
+    categoryBadge: (name, color, opts) => categoryLogic.buildCategoryBadgeHtml(name, color, opts),
+    now: Date.now(),
+  };
+  const section = (title, list, cls) => (list.length === 0 ? '' :
+    `<section class="home-section ${cls}"><h2 class="home-section-title">${title}<span class="home-section-count">${list.length}</span></h2>`
+    + `<div class="home-cards">${list.map(w => homeLogic.buildCardHtml(w, ctx)).join('')}</div></section>`);
+  const versionBadge = document.getElementById('version-badge');
+  const scrollTop = homeViewEl.scrollTop;
+  homeViewEl.innerHTML = `<div class="home-layout">
+    <aside class="home-side">
+      <img class="home-logo" src="favicon.png" alt="">
+      <div class="home-title"><span class="home-title-main">BackLog</span> <span class="home-title-sub">Dashboard</span></div>
+      <div class="home-version">${escapeHtml(versionBadge ? versionBadge.textContent : '')}</div>
+      <div class="home-stats">
+        <div class="home-stats-title">全体の件数</div>
+        ${homeLogic.buildStatsHtml(overviewData.totals, escapeHtml)}
+        <button type="button" class="home-side-btn" id="home-open-all">全体ボードを開く</button>
+        <button type="button" class="home-side-btn is-secondary" id="home-new-workspace">＋ 新規ワークスペース</button>
+      </div>
+    </aside>
+    <div class="home-main">
+      ${section('<span class="material-icon icon-keep"></span> ピン留め', pinned, 'home-section-pinned')}
+      ${section('ワークスペース', others, 'home-section-others')}
+    </div>
+  </div>`;
+  homeViewEl.scrollTop = scrollTop;
+}
+
+if (homeViewEl) {
+  homeViewEl.addEventListener('click', (e) => {
+    const pinBtn = e.target.closest('[data-pin-file]');
+    if (pinBtn) { e.stopPropagation(); togglePinWorkspace(pinBtn.dataset.pinFile); return; }
+    if (e.target.closest('a.home-card-repo')) return; // リポジトリへのリンクはカードの遷移にしない
+    if (e.target.closest('#home-open-all')) { applyMainFilter(''); return; }
+    if (e.target.closest('#home-new-workspace')) { openSettingsPanel(NEW_WORKSPACE_VALUE); return; }
+    const card = e.target.closest('.home-card');
+    if (card) applyMainFilter(card.dataset.project);
+  });
+  homeViewEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.closest('button, a')) return;
+    const card = e.target.closest('.home-card');
+    if (card) applyMainFilter(card.dataset.project);
+  });
+  // 「最終更新 N分前」の表示を古くしない
+  setInterval(() => { if (viewMode === 'home') renderHomeView(); }, 60 * 1000);
+}
+
+const headerTitleEl = document.querySelector('.header-brand h1');
+if (headerTitleEl) {
+  headerTitleEl.style.cursor = 'pointer';
+  headerTitleEl.title = 'ホーム（ワークスペース一覧）へ';
+  headerTitleEl.addEventListener('click', goHome);
 }
 
 // --- Board Lane Mode (BM-049) ---
@@ -2971,12 +3129,16 @@ function computeBoardLaneOrder(data) {
 // ネイティブ<select>のoption内はCSSで列固定できないため、トリガーボタン+ポップアップの
 // カスタムドロップダウンに置き換える（badge-mode-menuと同じ構造パターン）。
 // ヘッダーと週次計画(Plan Board)の両方で使うため、要素一式を受け取るファクトリにしてある。
-function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, includeCreateAction, onSelect }) {
+function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, includeCreateAction, includeHomeAction, onSelect }) {
+  // BT-498: ホーム表示中は「ホーム」行を選択状態にする(メインのドロップダウンだけ)
+  const currentValue = () => (includeHomeAction && viewMode === 'home' ? HOME_VALUE : currentFilter);
   let open = false;
   let focusIndex = -1;
 
   function rowsData() {
-    const rows = [{ value: '', label: 'All Projects', counts: null, isAction: false }];
+    const rows = [];
+    if (includeHomeAction) rows.push({ value: HOME_VALUE, label: 'ホーム', counts: null, isAction: false });
+    rows.push({ value: '', label: 'All Projects', counts: null, isAction: false });
     for (const p of wsFilterProjects) {
       rows.push({ value: p, label: p, counts: wsFilterCounts[p] || null, isAction: false });
     }
@@ -2991,7 +3153,7 @@ function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, inc
   //  数字列がずれる。tableはネイティブに列幅を全行の最大コンテンツ幅へ揃えてくれる。)
   function render() {
     const rows = rowsData();
-    const selectedIdx = rows.findIndex(r => r.value === currentFilter);
+    const selectedIdx = rows.findIndex(r => r.value === currentValue());
     const selected = rows[selectedIdx] || rows[0];
     triggerLabelEl.textContent = selected.label;
     const headerHtml = `<tr class="ws-filter-col-header" role="presentation">
@@ -3002,7 +3164,7 @@ function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, inc
       <th class="ws-filter-col-label">DONE</th>
     </tr>`;
     const rowsHtml = rows.map((r, i) => {
-      const isSelected = r.value === currentFilter;
+      const isSelected = r.value === currentValue();
       const cls = ['ws-filter-row', isSelected ? 'is-selected' : '', r.isAction ? 'ws-filter-row-action' : ''].filter(Boolean).join(' ');
       const c = r.counts || {};
       const countsHtml = r.isAction ? '<td colspan="4"></td>' : `<td class="ws-filter-row-count">${c.do || ''}</td><td class="ws-filter-row-count">${c.ready || ''}</td><td class="ws-filter-row-count">${c.todo || ''}</td><td class="ws-filter-row-count">${c.done || ''}</td>`;
@@ -3028,7 +3190,7 @@ function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, inc
     wsFilterMenuOpen = true;
     triggerEl.setAttribute('aria-expanded', 'true');
     const rows = rowsData();
-    focusIndex = Math.max(0, rows.findIndex(r => r.value === currentFilter));
+    focusIndex = Math.max(0, rows.findIndex(r => r.value === currentValue()));
     highlightFocus();
     menuEl.focus();
   }
@@ -3119,7 +3281,12 @@ const wsFilterMainDropdown = createWsFilterDropdown({
   triggerLabelEl: wsFilterTriggerLabelEl,
   menuEl: wsFilterMenuEl,
   includeCreateAction: true,
+  includeHomeAction: true,
   onSelect: (value) => {
+    if (value === HOME_VALUE) {
+      goHome();
+      return;
+    }
     if (value === NEW_WORKSPACE_VALUE) {
       openSettingsPanel(NEW_WORKSPACE_VALUE);
       return;
@@ -3468,6 +3635,7 @@ function connect() {
 
   ws.addEventListener('open', () => {
     setStatus('connected', 'live');
+    if (viewMode !== null) sendSubscribe(); // 再接続時は、いまの購読範囲を送り直す(初回はoverviewを受けて範囲が決まる)
     if (reconnectTimer) {
       clearInterval(reconnectTimer);
       reconnectTimer = null;
@@ -3477,24 +3645,9 @@ function connect() {
   ws.addEventListener('message', (event) => {
     try {
       const data = JSON.parse(event.data);
-      currentBoardData = data;
-      pruneDonePastCache(data);
-
-      // workspaceFilterMap を初回受信時に解決
-      if (data.workspaceFilterMap && !workspaceFilterMap) {
-        workspaceFilterMap = data.workspaceFilterMap;
-        wsDefaultFilter = resolveWsDefault(workspaceFilterMap);
-        // 初期フィルタを適用（sessionStorage優先）
-        currentFilter = resolveInitialFilter();
-      }
-
-      if (data.projects) updateProjectFilter(data.projects);
-      applySettings();
-      renderBoard(currentBoardData);
-      refreshModalIfOpen();
-      refreshQuickTipIfOpen(); // BM-159: TIPから期日・カテゴリ等を変えた後、開いたままのTIPの表示を最新にする
-      refreshPlanBoardIfOpen();
-      openTaskFromUrlIfPresent(); // BM-066: ?id=BM-xxx での起動時オープン(内部で1回だけ実行)
+      if (data.type === 'overview') { handleOverviewMessage(data); return; }
+      if (data.type === 'error') { console.warn('[app] ws error:', data.error); return; }
+      handleBoardMessage(data);
     } catch (e) {
       console.error('[app] Failed to parse message:', e);
     }
@@ -3508,6 +3661,51 @@ function connect() {
   ws.addEventListener('error', () => {
     ws.close();
   });
+}
+
+// BT-498: 接続時と、変更のたびに全接続へ届く軽量な概要。ホーム画面・ヘッダのバッジ/件数・実行中ストリップを更新する。
+function handleOverviewMessage(data) {
+  overviewData = data;
+  const isFirst = viewMode === null;
+  if (isFirst) {
+    workspaceFilterMap = data.workspaceFilterMap;
+    wsDefaultFilter = resolveWsDefault(workspaceFilterMap);
+    const view = resolveInitialView(data.projects);
+    viewMode = view.mode;
+    currentFilter = view.filter;
+  }
+  if (data.projects) updateProjectFilter(data.projects);
+  renderWsFilterCounts(data);
+  if (viewMode === 'home') {
+    currentBoardData = homeBoardStub(data);
+    showHomeView();
+    renderProjectBadges(data);
+    renderHomeView();
+    applySettings();
+  }
+  renderRunningStrip(currentBoardData);
+  if (isFirst) {
+    if (viewMode === 'board') {
+      showBoardView();
+      showBoardLoading();
+    }
+    sendSubscribe();
+  }
+  openTaskFromUrlIfPresent(); // BM-066: ?id=BM-xxx での起動時オープン(内部で1回だけ実行)
+}
+
+function handleBoardMessage(data) {
+  // 購読範囲を切り替えた直後に、前の範囲のboardが遅れて届くことがあるため、いま欲しい範囲のものだけ使う
+  if (viewMode !== 'board' || data.scope !== desiredScope()) return;
+  currentBoardData = data;
+  pruneDonePastCache(data);
+  if (data.projects) updateProjectFilter(data.projects);
+  applySettings();
+  renderBoard(currentBoardData);
+  refreshModalIfOpen();
+  refreshQuickTipIfOpen(); // BM-159: TIPから期日・カテゴリ等を変えた後、開いたままのTIPの表示を最新にする
+  refreshPlanBoardIfOpen();
+  openTaskFromUrlIfPresent(); // BM-066: ?id=BM-xxx での起動時オープン(内部で1回だけ実行)
 }
 
 function scheduleReconnect() {
@@ -3604,10 +3802,23 @@ function runningAgentMeta(agentId) {
   return RUNNING_AGENT_META[agentId] || { label: agentId || 'User', icon: 'icons/person.svg' };
 }
 
+// BT-498: ストリップの実行中一覧は、全ワークスペース分を持つoverviewから出す(boardがワークスペース単位でも、
+// 他のワークスペースの実行中が消えないようにする)。overviewが無い間だけ、boardから拾う。
+function runningEntriesForStrip(data) {
+  if (overviewData && Array.isArray(overviewData.running)) {
+    return overviewData.running.map(r => ({
+      item: { id: r.id, title: r.title, agentId: r.agentId, project: r.project },
+      parentEpic: r.parentId ? { id: r.parentId, title: r.parentTitle, project: r.project } : null,
+      fromOverview: true,
+    }));
+  }
+  return collectRunningTasks(data);
+}
+
 function renderRunningStrip(data) {
   const el = document.getElementById('running-strip-agents');
   if (!el) return;
-  const running = collectRunningTasks(data);
+  const running = runningEntriesForStrip(data);
   const countEl = document.getElementById('running-strip-count');
   if (countEl) {
     countEl.textContent = `進行中: ${running.length}件`;
@@ -3645,9 +3856,13 @@ function renderRunningStrip(data) {
   }).join('');
   el.querySelectorAll('.running-chip').forEach((chipEl) => {
     const idx = parseInt(chipEl.dataset.idx, 10);
-    chipEl.addEventListener('click', () => {
-      const { item, parentEpic } = running[idx];
-      openCardDetail(item, parentEpic);
+    chipEl.addEventListener('click', async () => {
+      const entry = running[idx];
+      if (!entry.fromOverview) { openCardDetail(entry.item, entry.parentEpic); return; }
+      // overview由来のitemは最小限の項目しか持たないため、詳細APIで取り直して開く
+      const full = await fetchTaskDetail(entry.item.id);
+      if (!full) return;
+      openCardDetail(full, entry.parentEpic ? (findItemById(entry.parentEpic.id) || entry.parentEpic) : null);
     });
   });
 }
@@ -3756,6 +3971,27 @@ function buildCardCornerHtml(taskId, badgeHtml = '') {
     + `<button type="button" class="card-corner-btn card-edit-tip-btn" data-task-id="${id}" title="ミニ編集（件名・説明）"><span class="material-icon icon-edit"></span></button>`
     + `<button type="button" class="card-corner-btn card-comment-btn" data-task-id="${id}" title="コメントを書く"><span class="material-icon icon-add-comment"></span></button>`
     + `</span></div>`;
+}
+
+// プロジェクト別残タスクバッジ（ヘッダ。クリックでフィルタ連携）。boardとホーム(overview)の両方から呼ぶ。
+function renderProjectBadges(data) {
+  const badgesEl = document.getElementById('project-badges');
+  if (!badgesEl) return;
+  // BT-341: 集計対象はバッジ設定メニューで選んだモード。件数は完了列を間引いても変わらないworkspaceCountsで数える(BT-499)。
+  const badgeCodes = BADGE_MODES[badgeMode].codes;
+  const badgeCounts = {};
+  for (const [proj, c] of Object.entries(boardProjectCounts(data))) {
+    const n = badgeCodes.reduce((sum, code) => sum + (c[code] || 0), 0);
+    if (n > 0) badgeCounts[proj] = n;
+  }
+  const entries = Object.entries(badgeCounts).sort((a, b) => b[1] - a[1]);
+  badgesEl.innerHTML = entries.map(([proj, count]) => {
+    const isActive = viewMode !== 'home' && currentFilter === proj;
+    const isDimmed = viewMode !== 'home' && !!currentFilter && !isActive;
+    const isCurrentWorkspace = isUrlWorkspaceProject(proj, data);
+    const cls = ['proj-badge', isActive ? 'active' : '', isDimmed ? 'dimmed' : '', isCurrentWorkspace ? 'workspace-context' : ''].filter(Boolean).join(' ');
+    return `<span class="${cls}" data-project="${escapeHtml(proj)}">${proj}<span class="proj-badge-count">${count}</span></span>`;
+  }).join('');
 }
 
 function renderBoard(data) {
@@ -4193,28 +4429,7 @@ function renderBoard(data) {
   updateBoardColumnResponsive();
 
   // プロジェクト別残タスクバッジ表示（クリックでフィルタ連携）
-  const badgesEl = document.getElementById('project-badges');
-  if (badgesEl && data.remainingByProject) {
-    // 描画中のボードデータを直接使う。WebSocket再接続や初回描画の順序に左右されず、
-    // URLで開いたワークスペースを確実に強調できる。
-    // BT-341: 集計対象はバッジ設定メニューで選んだモード。親に紐づく完了子の個別表示(parentIdあり)は除外する。
-    const badgeCodes = BADGE_MODES[badgeMode].codes;
-    const badgeCounts = {};
-    for (const [proj, c] of Object.entries(boardProjectCounts(data))) {
-      const n = badgeCodes.reduce((sum, code) => sum + (c[code] || 0), 0);
-      if (n > 0) badgeCounts[proj] = n;
-    }
-    const entries = Object.entries(badgeCounts)
-      .filter(([, count]) => count > 0)
-      .sort((a, b) => b[1] - a[1]);
-    badgesEl.innerHTML = entries.map(([proj, count]) => {
-      const isActive = currentFilter === proj;
-      const isDimmed = !!currentFilter && !isActive;
-      const isCurrentWorkspace = isUrlWorkspaceProject(proj, data);
-      const cls = ['proj-badge', isActive ? 'active' : '', isDimmed ? 'dimmed' : '', isCurrentWorkspace ? 'workspace-context' : ''].filter(Boolean).join(' ');
-      return `<span class="${cls}" data-project="${escapeHtml(proj)}">${proj}<span class="proj-badge-count">${count}</span></span>`;
-    }).join('');
-  }
+  if (data.remainingByProject) renderProjectBadges(data);
 
   // BM-078: webview環境向けの保険。次フレームでレイアウト確定後に再度書き戻す。
   // 通常ブラウザでは既に正しい位置になっているため、この再設定は実質no-op。
