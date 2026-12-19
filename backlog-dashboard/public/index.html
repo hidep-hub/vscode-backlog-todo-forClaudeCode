@@ -72,6 +72,8 @@
         <div class="badge-mode-menu" id="badge-mode-menu" role="menu" hidden></div>
       </div>
       <span id="project-badges" class="project-badges"></span>
+      <!-- BT-501: 列の表示メニュー。ワークスペースを選択中だけ出す(All Projectsのレーン表示では各レーンのヘッダーにある) -->
+      <button type="button" class="badge-mode-btn column-visibility-menu-btn" id="column-visibility-menu-btn" data-column-visibility-menu-trigger title="列の表示（表示する列を選ぶ）" aria-label="列の表示" aria-haspopup="true" aria-expanded="false" hidden><span class="material-icon icon-visibility" aria-hidden="true"></span><span class="column-visibility-menu-badge" hidden></span></button>
       <button type="button" class="badge-mode-btn global-settings-btn" id="global-settings-btn" title="全体設定（列の並びなど）" aria-label="全体設定を開く"><span class="material-icon icon-settings" aria-hidden="true"></span></button>
     </div>
   </header>

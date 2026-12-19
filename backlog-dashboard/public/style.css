@@ -4116,6 +4116,156 @@ body {
   margin-left: auto;
 }
 
+/* --- BT-501: 列の表示メニュー(ヘッダー/レーンの目ボタン + ポップオーバー) --- */
+.column-visibility-menu-btn {
+  position: relative;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.column-visibility-menu-btn[hidden] {
+  display: none;
+}
+
+/* 目ボタンを出している間は、右寄せ(auto)を目ボタン側に任せ、⚙とくっつけて並べる */
+.column-visibility-menu-btn:not([hidden]) + .global-settings-btn {
+  margin-left: 0;
+}
+
+.column-visibility-menu-btn.has-hidden,
+.board-lane-colvis-btn.has-hidden {
+  color: var(--accent);
+}
+
+.column-visibility-menu-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.column-visibility-menu-badge[hidden] {
+  display: none;
+}
+
+.board-lane-colvis-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.board-lane-colvis-btn:hover {
+  color: var(--accent);
+  background: var(--card-hover);
+}
+
+.board-lane-colvis-btn .material-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.column-visibility-menu {
+  position: fixed;
+  z-index: 60;
+  width: 220px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.column-visibility-menu-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 6px 6px;
+  font-weight: 700;
+}
+
+.column-visibility-menu-scope {
+  font-size: 0.68rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.column-visibility-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.column-visibility-menu-row:hover {
+  background: var(--card-hover);
+}
+
+.column-visibility-menu-row.is-off {
+  color: var(--text-muted);
+}
+
+.column-visibility-menu-row input:disabled {
+  cursor: not-allowed;
+}
+
+.column-visibility-menu-label {
+  flex: 1 1 auto;
+}
+
+.column-visibility-menu-count {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--btn-neutral-bg);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
+.column-visibility-menu-all {
+  margin-top: 4px;
+  padding: 7px 6px 4px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.column-visibility-menu-all:disabled {
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* --- Settings Panel ワークスペース選択バー (BT-362) --- */
 .settings-workspace-bar {
   display: flex;

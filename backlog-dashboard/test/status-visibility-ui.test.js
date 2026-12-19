@@ -85,3 +85,25 @@ test('BT-501: 帯は列数に数えず、縦積みでは横長バーに切り替
   assert.match(css, /html\[data-board-compact\] \.hidden-column-dock\s*\{/);
   assert.match(css, /\.board\.board-four-columns-narrow \.hidden-column-dock/);
 });
+
+test('BT-501: ヘッダーとレーンの目ボタンから「列の表示」メニューを開ける', () => {
+  assert.match(html, /id="column-visibility-menu-btn"/);
+  assert.match(html, /data-column-visibility-menu-trigger/);
+  assert.match(app, /function openColumnVisibilityMenu\(anchorEl, workspace\)/);
+  assert.match(app, /function renderColumnVisibilityMenu\(\)/);
+  // ヘッダーはワークスペース選択中だけ出す(All Projectsではレーンのヘッダーに置く)
+  assert.match(app, /btn\.hidden = !enabled;/);
+  assert.match(app, /board-lane-colvis-btn/);
+  assert.match(app, /openColumnVisibilityMenu\(colVisBtn, laneKey\)/);
+  // ボードの再描画のたびにバッジ(非表示の数)を更新する
+  assert.match(app, /updateColumnVisibilityMenuBtn\(data\);/);
+  assert.match(css, /\.column-visibility-menu\s*\{[^}]*position: fixed/);
+});
+
+test('BT-501: メニューは既存のトグルを共有し、すべて表示・最低1列・Esc閉じに対応する', () => {
+  assert.match(app, /toggleStatusColumnVisibility\(columnVisibilityMenuWorkspace, input\.dataset\.colId\)/);
+  assert.match(app, /column-visibility-menu-all/);
+  assert.match(app, /saveHiddenColumnIdsForWorkspace\(columnVisibilityMenuWorkspace, new Set\(\)\)/);
+  assert.match(app, /const lastOne = visible && visibleCount <= 1;/);
+  assert.match(app, /e\.key === 'Escape' && columnVisibilityMenuEl/);
+});
