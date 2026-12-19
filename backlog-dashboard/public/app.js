@@ -6360,7 +6360,7 @@ function setupDropZone(bodyEl, colId, colMatch, laneKey = null) {
     e.dataTransfer.dropEffect = 'move';
 
     // 同一カラムでも別カラムでもドロップ位置インジケータを表示
-    const target = getDropTarget(bodyEl, e.clientY);
+    const target = getDropTarget(bodyEl, e.clientX, e.clientY);
     lastDropTarget = target; // 記憶
     clearDropIndicators(bodyEl);
     if (target.card) {
@@ -6442,16 +6442,13 @@ function setupDropZone(bodyEl, colId, colMatch, laneKey = null) {
   });
 }
 
-function getDropTarget(bodyEl, clientY) {
-  const cards = Array.from(bodyEl.querySelectorAll('.card[data-task-id]'));
-  for (const card of cards) {
-    if (card.classList.contains('card-dragging')) continue;
-    const rect = card.getBoundingClientRect();
-    const midY = rect.top + rect.height / 2;
-    if (clientY < midY) return { card, position: 'above' };
-  }
-  const lastCard = cards.filter(c => !c.classList.contains('card-dragging')).pop();
-  return lastCard ? { card: lastCard, position: 'below' } : { card: null, position: 'below' };
+// BT-507: 幅狭時は列の中が正方形タイルのグリッドになるため、縦だけでなく横の位置も見て挿入位置を決める
+function getDropTarget(bodyEl, clientX, clientY) {
+  const cards = Array.from(bodyEl.querySelectorAll('.card[data-task-id]'))
+    .filter(c => !c.classList.contains('card-dragging'));
+  const isGrid = getComputedStyle(bodyEl).display === 'grid';
+  const picked = tileDropLogic.pickDropTarget(cards.map(c => c.getBoundingClientRect()), clientX, clientY, isGrid);
+  return picked ? { card: cards[picked.index], position: picked.position } : { card: null, position: 'below' };
 }
 
 function clearDropIndicators(bodyEl) {
@@ -7533,6 +7530,23 @@ function updateBoardColumnResponsive() {
   root.classList.toggle('board-few-columns-narrow', flatNarrowFew);
   root.classList.toggle('board-three-columns-narrow', flatNarrowThree);
   root.classList.toggle('board-four-columns-narrow', flatNarrowFour);
+  updateBoardColumnsStacked();
+}
+
+// BT-507: 列が縦に積まれている時(.board-columnsが縦方向のflex)は、各列の中を正方形タイルのグリッドにする。
+// 縦積みの条件(画面幅800px以下・2ペイン・横並び維持モードの除外)は上のCSSが決めるため、
+// ここでは決まった結果(flex-direction)を見て列に目印のクラスを付ける。
+// タイルはタイトルが「…」で省略されるため、積まれている間だけ全文をツールチップで見られるようにする。
+function updateBoardColumnsStacked() {
+  boardEl.querySelectorAll('.board-columns').forEach(columns => {
+    const stacked = getComputedStyle(columns).flexDirection === 'column';
+    if (columns.classList.contains('columns-stacked') === stacked) return;
+    columns.classList.toggle('columns-stacked', stacked);
+    columns.querySelectorAll(':scope > .column:not(.column-compact) .card-title').forEach(title => {
+      if (stacked) title.setAttribute('title', title.textContent.trim());
+      else title.removeAttribute('title');
+    });
+  });
 }
 
 // 分割中にボード側が狭くなった時は、画面幅800px以下と同じ縦積みレイアウトに切り替える。
