@@ -86,6 +86,11 @@ const DDL = [
     actor TEXT NOT NULL,
     occurred_at TEXT NOT NULL
   )`,
+  // BT-497: タスク数・イベント数が増えると、GET /api/activityの全件SELECT(ORDER BY occurred_at DESC)と
+  // 行ごとのEXISTS(子タスク有無)が全走査になり、同期SELECTでイベントループを止めていた。索引で並べ替えと親子判定を軽くする。
+  `CREATE INDEX IF NOT EXISTS idx_task_events_occurred ON task_events(occurred_at, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id)`,
   // BT-392: タグ機能(EPIC BT-391)。tasksは拡張せず、deliverables/pinsと同じ付随テーブル方式で持つ。
   // name_keyは表記ゆれ(大小文字・全半角・前後空白)を正規化した重複判定用キーで、生成はアプリ側(BT-393)。
   // UNIQUE(workspace, name_key)により、同一ワークスペース内の似たタグ乱立をDBレベルでも防ぐ。

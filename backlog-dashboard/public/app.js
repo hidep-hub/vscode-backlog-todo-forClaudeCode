@@ -2916,7 +2916,6 @@ function applyMainFilter(project) {
   setSessionFilter(currentFilter); // ユーザー操作を記憶
   if (currentBoardData) renderBoard(currentBoardData);
   refreshPlanBoardIfOpen(); // BM-036: Plan Board(週次計画/ガント)が開いていれば絞り込み結果を反映する
-  if (typeof tickerShowsHeatmap === 'function' && tickerShowsHeatmap()) scheduleHeaderHeatmapRender(); // BT-382: ヘッダのヒートマップもワークスペースに連動
 }
 
 // --- Board Lane Mode (BM-049) ---
@@ -3214,293 +3213,12 @@ selectModeBtn.addEventListener('click', () => {
   if (currentBoardData) renderBoard(currentBoardData);
 });
 
-// --- Header Ticker (BM-020) ---
-// ロゴ〜機能ボタン間の空きスペースに、直近の操作ログをコンソール風に縦積みで流す。
-// データはWebSocketのboard broadcastに相乗りしたdata.recentEvents(server.js buildBoard())。
-// トグルOFF中はrenderHeaderTicker自体を呼ばない設計(app.js側のWSハンドラでも
-// 条件分岐はせず常に呼ぶが、関数先頭でtickerModeを見て即returnし、DOM更新コストをゼロにする)。
-// BT-382: 表示モードは 'log'(ログ常時) / 'heatmap'(既定。通常はヒートマップ、タスク変動があるとログへ一時切替) / 'off'。
-// 旧キーtickerActive='false'のユーザーはoffとして引き継ぐ。
-const TICKER_MODES = ['log', 'heatmap', 'off'];
-const TICKER_LOG_HOLD_MS = 15000; // 変動後、この時間イベントがなければヒートマップへ戻る
-let tickerMode = (() => {
-  const saved = localStorage.getItem('tickerMode');
-  if (TICKER_MODES.includes(saved)) return saved;
-  return localStorage.getItem('tickerActive') === 'false' ? 'off' : 'heatmap';
-})();
-let tickerLogHoldTimer = null; // ヒートマップ設定中にログへ一時切替している間だけ非null
-let headerTickerLastMaxId = -1; // 直前の描画で先頭だった最大id。これより大きいidだけ新規フェードインさせる
-const headerTickerEl = document.getElementById('header-ticker');
-const headerTickerListEl = document.getElementById('header-ticker-list');
-const headerHeatmapEl = document.getElementById('header-heatmap');
-const tickerToggleBtn = document.getElementById('ticker-toggle-btn');
-const tickerToggleIconEl = document.getElementById('ticker-toggle-icon');
-
-function tickerShowsHeatmap() {
-  return tickerMode === 'heatmap' && !tickerLogHoldTimer;
-}
-
-function applyTickerVisibility() {
-  const showHeatmap = tickerShowsHeatmap();
-  const showLog = tickerMode === 'log' || (tickerMode === 'heatmap' && !!tickerLogHoldTimer);
-  if (headerTickerEl) headerTickerEl.classList.toggle('ticker-hidden', !showLog);
-  if (headerHeatmapEl) headerHeatmapEl.classList.toggle('ticker-hidden', !showHeatmap);
-  if (tickerToggleBtn) tickerToggleBtn.classList.toggle('filter-active', tickerMode !== 'off');
-  if (tickerToggleIconEl) {
-    tickerToggleIconEl.classList.toggle('icon-terminal', tickerMode !== 'heatmap');
-    tickerToggleIconEl.classList.toggle('icon-calendar-month', tickerMode === 'heatmap');
-  }
-  if (showHeatmap) {
-    maybePlayHeaderHeatmapIntro(); // ページ読み込みで最初に表示される時だけ、ここでウェルカムメッセージを起動する
-    requestHeaderHeatmap(); // データ取得は常に進める(描画自体はintro再生中はrenderHeaderHeatmap側でガードされる)
-  }
-}
-
-if (tickerToggleBtn) {
-  tickerToggleBtn.addEventListener('click', () => {
-    // ログ → ヒートマップ → OFF → ログ…の循環
-    clearTimeout(tickerLogHoldTimer);
-    tickerLogHoldTimer = null;
-    tickerMode = TICKER_MODES[(TICKER_MODES.indexOf(tickerMode) + 1) % TICKER_MODES.length];
-    localStorage.setItem('tickerMode', tickerMode);
-    applyTickerVisibility();
-    // OFFからの復帰時、直近データがキャッシュ済みなら即座にログへ反映する
-    if (tickerMode !== 'off' && currentBoardData) renderHeaderTicker(currentBoardData.recentEvents);
-  });
-}
-
-// --- ミニヒートマップ(BT-382) ---
-// 表示対象はワークスペースセレクタ(currentFilter)に連動し、未選択時は全体を合算する。
-// ボード操作を妨げないための構成: /api/activityの取得・パース・日別集計はWeb Worker、
-// メインスレッドは集計済みの小さな日別件数からSVGを組み立てるだけ(アイドル時に実行)。
-// データ更新はイベント受信ごとではなく「ヒートマップを表示する時にdirtyなら再取得」とし、
-// ログ表示中は一切読み込まない。
-const HEATMAP_CELL = 6, HEATMAP_GAP = 2, HEATMAP_STEP = HEATMAP_CELL + HEATMAP_GAP;
-const HEATMAP_MONTH_GAP = 4; // 月の境目で広げる隙間(px)
-const HEATMAP_OPACITY = [0.05, 0.3, 0.5, 0.75, 1]; // BT-443: 貢献なし(0)を薄くして、貢献の少ない日(1)が浮き出るようにする
-let headerHeatmapWorker = null;
-let headerHeatmapByProject = null; // 最後に受信した「プロジェクト→日別件数」。nullは未取得
-let headerHeatmapDirty = true;
-let headerHeatmapLoading = false;
-let headerHeatmapSeq = 0;
-let headerHeatmapRenderQueued = false;
-
-function requestHeaderHeatmap() {
-  if (typeof headerHeatmap === 'undefined' || typeof Worker === 'undefined') return;
-  if (headerHeatmapByProject) scheduleHeaderHeatmapRender(); // 手元のデータで即描画し、更新が必要なら裏で取り直す
-  if (!headerHeatmapDirty || headerHeatmapLoading) return;
-  try {
-    if (!headerHeatmapWorker) {
-      headerHeatmapWorker = new Worker('header-heatmap-worker.js');
-      headerHeatmapWorker.onmessage = (e) => {
-        const msg = e.data || {};
-        if (msg.seq !== headerHeatmapSeq) return;
-        headerHeatmapLoading = false;
-        if (msg.type === 'counts') {
-          headerHeatmapByProject = msg.byProject;
-          headerHeatmapDirty = false;
-          scheduleHeaderHeatmapRender();
-        }
-      };
-      headerHeatmapWorker.onerror = () => { headerHeatmapLoading = false; };
-    }
-    headerHeatmapLoading = true;
-    headerHeatmapSeq++;
-    headerHeatmapWorker.postMessage({ type: 'load', seq: headerHeatmapSeq });
-  } catch (e) {
-    headerHeatmapLoading = false;
-    console.error('[app] heatmap worker failed:', e);
-  }
-}
-
-function scheduleHeaderHeatmapRender() {
-  if (headerHeatmapRenderQueued) return;
-  headerHeatmapRenderQueued = true;
-  const run = () => { headerHeatmapRenderQueued = false; renderHeaderHeatmap(); };
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 500 });
-  else setTimeout(run, 0);
-}
-
-// BM-091: ヘッダーミニヒートマップの起動時ウェルカムメッセージ(電光掲示板風)。
-// header-heatmap本体と同じ考え方でWeb Workerに計算を切り出し、メインスレッドは
-// Workerから届いた点灯セル一覧をSVGとして組み立てるだけにする(本体のボード操作に影響させない)。
-// 文言・速度・点灯色の濃淡レベルは、見る人全員が同じものを見るアプリ共通設定として
-// サーバー(config.json)に保存する(BM-092)。ページ読み込み時にGET /api/header-heatmap-intro-settings
-// で取得し、取得できるまで/失敗した場合はこのデフォルト値で再生する。
-const HEADER_HEATMAP_INTRO_DEFAULTS = { text: 'BACKLOG DASHBOARD by HIDEP-HUB', frameMs: 90, litLevel: 3 };
-let headerHeatmapIntroSettings = { ...HEADER_HEATMAP_INTRO_DEFAULTS };
-let headerHeatmapIntroWorker = null;
-let headerHeatmapIntroSeq = 0;
-let headerHeatmapIntroCells = null; // 再生中: 現フレームの点灯セル配列。null/非再生中は通常のヒートマップを描く
-let headerHeatmapIntroWeeks = 0; // 再生開始時に確定した週数(列数)。再生中はリサイズが起きても描画崩れを避けるためこの値を使う
-let headerHeatmapIntroPlayed = false; // このページ表示で既に起動済みか(1ページ表示につき1回だけ再生する)
-
-async function loadHeaderHeatmapIntroSettings() {
-  try {
-    const res = await fetch('/api/header-heatmap-intro-settings');
-    if (!res.ok) return;
-    const data = await res.json();
-    headerHeatmapIntroSettings = { ...HEADER_HEATMAP_INTRO_DEFAULTS, ...data };
-  } catch (e) {
-    console.error('[app] failed to load header heatmap intro settings:', e);
-  }
-}
-
-function headerHeatmapIntroEnabled() {
-  if (typeof Worker === 'undefined' || typeof headerHeatmapFont === 'undefined') return false;
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
-  return true;
-}
-
-function headerHeatmapCurrentWeeks() {
-  const wrap = headerHeatmapEl ? headerHeatmapEl.parentElement : null;
-  const avail = (wrap ? wrap.clientWidth : 0) - 44; // 左のトグルボタン分+右padding
-  return Math.max(8, Math.min(53, Math.floor(avail / HEATMAP_STEP)));
-}
-
-// ページ表示中にヒートマップが初めて表示状態になったタイミングで1回だけ呼ぶ。
-// tickerModeがheatmap以外に切り替わってから戻ってきても、2回目以降は再生しない。
-// サーバーの設定(文言・速度・濃淡レベル)を使うため、再生前に必ず最新値を取得する
-// (ログ/offモードのまま一度も表示されないページ表示では、このfetch自体が発生しない)。
-async function maybePlayHeaderHeatmapIntro() {
-  if (headerHeatmapIntroPlayed) return;
-  headerHeatmapIntroPlayed = true;
-  if (!headerHeatmapIntroEnabled()) return;
-  await loadHeaderHeatmapIntroSettings();
-  const weeks = headerHeatmapCurrentWeeks();
-  if (weeks <= 0) return;
-  headerHeatmapIntroWeeks = weeks;
-  try {
-    if (!headerHeatmapIntroWorker) {
-      headerHeatmapIntroWorker = new Worker('header-heatmap-intro-worker.js');
-      headerHeatmapIntroWorker.onmessage = (e) => {
-        const msg = e.data || {};
-        if (msg.seq !== headerHeatmapIntroSeq) return;
-        if (msg.type === 'frame') {
-          headerHeatmapIntroCells = msg.cells;
-          renderHeaderHeatmap();
-        } else if (msg.type === 'done') {
-          headerHeatmapIntroCells = null;
-          headerHeatmapIntroRectEls = null;
-          headerHeatmapIntroRectWeeks = -1;
-          renderHeaderHeatmap(); // 通常のヒートマップへハンドオフ
-        }
-      };
-      headerHeatmapIntroWorker.onerror = () => { headerHeatmapIntroCells = null; };
-    }
-    headerHeatmapIntroSeq++;
-    headerHeatmapIntroWorker.postMessage({
-      type: 'start',
-      seq: headerHeatmapIntroSeq,
-      text: headerHeatmapIntroSettings.text,
-      weeks,
-      intervalMs: headerHeatmapIntroSettings.frameMs,
-    });
-  } catch (e) {
-    headerHeatmapIntroCells = null;
-    console.error('[app] heatmap intro worker failed:', e);
-  }
-}
-
-// ヒートマップの列ごとのx座標(月の境目で隙間を広げる)を計算する。本体表示とイントロ再生の
-// 両方で使い、右端(今日の列/最新フレームの列)の位置を完全に一致させる(BM-092レビューで
-// 「イントロの文字出現位置が本体ヒートマップの右端とズレている」との指摘を受けて共通化した)。
-function computeHeatmapColumnLayout(weeks, cells) {
-  const boundaries = new Set(headerHeatmap.buildMonthBoundaries(cells));
-  const colX = [];
-  let x = 0;
-  for (let col = 0; col < weeks; col++) {
-    if (boundaries.has(col)) x += HEATMAP_MONTH_GAP;
-    colX.push(x);
-    x += HEATMAP_STEP;
-  }
-  return { colX, width: x - HEATMAP_GAP, boundaries };
-}
-
-// BM-092レビュー対応: イントロ再生中にクリックが効かない/ダブルクリックでしか反応しない報告への対応。
-// 原因は、フレームごとにheaderHeatmapEl.innerHTMLでDOM要素を丸ごと作り直していたこと。
-// mousedown〜mouseupの間にクリック対象の要素がDOMから消えて作り直されると、ブラウザが
-// クリックを成立させない(クリックの判定は押した要素と離した要素が同一であることが前提)。
-// 対策: SVGの<rect>要素は再生開始時に1回だけ作り、以降のフレームでは既存要素の
-// fill-opacity属性だけを書き換える(DOM要素自体は再生中ずっと同一のまま保つ)。
-let headerHeatmapIntroRectEls = null; // 再生中のrect要素配列(DOM参照、フレームごとにopacityだけ更新)
-let headerHeatmapIntroRectWeeks = -1; // headerHeatmapIntroRectEls構築時のweeks(変化したら再構築)
-
-function renderHeaderHeatmapIntroFrame(weeks) {
-  if (!headerHeatmapIntroRectEls || headerHeatmapIntroRectWeeks !== weeks) {
-    // イントロの列は実際の活動件数と無関係(文字スクロール用の抽象列)だが、月の境目の位置だけは
-    // 本体と同じ日付レンジ({}=件数ダミーで取得)で揃えることで、右端(最新列)が本体表示と一致する。
-    const { cells } = headerHeatmap.buildHeatmapGrid({}, weeks);
-    const { colX, width } = computeHeatmapColumnLayout(weeks, cells);
-    const height = 7 * HEATMAP_STEP - HEATMAP_GAP;
-    const rects = headerHeatmapIntroCells.map(c =>
-      `<rect x="${colX[c.col]}" y="${c.row * HEATMAP_STEP}" width="${HEATMAP_CELL}" height="${HEATMAP_CELL}" rx="1.5" fill="var(--brand-fg)" fill-opacity="0"/>`
-    ).join('');
-    headerHeatmapEl.innerHTML = `<svg class="header-heatmap-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${rects}</svg>`;
-    headerHeatmapIntroRectEls = Array.from(headerHeatmapEl.querySelectorAll('rect'));
-    headerHeatmapIntroRectWeeks = weeks;
-  }
-  headerHeatmapIntroCells.forEach((c, i) => {
-    const opacity = c.on ? HEATMAP_OPACITY[headerHeatmapIntroSettings.litLevel] : HEATMAP_OPACITY[0];
-    headerHeatmapIntroRectEls[i].setAttribute('fill-opacity', opacity);
-  });
-}
-
-function renderHeaderHeatmap() {
-  if (!headerHeatmapEl || !tickerShowsHeatmap()) return;
-  if (headerHeatmapIntroCells) {
-    renderHeaderHeatmapIntroFrame(headerHeatmapIntroWeeks);
-    return;
-  }
-  if (!headerHeatmapByProject) return;
-  const wrap = headerHeatmapEl.parentElement;
-  const avail = (wrap ? wrap.clientWidth : 0) - 44; // 左のトグルボタン分+右padding
-  const weeks = Math.max(8, Math.min(53, Math.floor(avail / HEATMAP_STEP)));
-  const { cells } = headerHeatmap.buildHeatmapGrid(headerHeatmap.selectCounts(headerHeatmapByProject, currentFilter), weeks);
-  // 月の境目の列は隙間を広げ、その中央に細い区切り線を引く(何月かは各セルのツールチップで確認できる)
-  const { colX, width, boundaries } = computeHeatmapColumnLayout(weeks, cells);
-  const height = 7 * HEATMAP_STEP - HEATMAP_GAP;
-  const dow = ['月', '火', '水', '木', '金', '土', '日'];
-  const lines = [...boundaries].map(col => {
-    const lx = colX[col] - (HEATMAP_GAP + HEATMAP_MONTH_GAP) / 2;
-    return `<line x1="${lx}" y1="0" x2="${lx}" y2="${height}" class="header-heatmap-month-line"/>`;
-  }).join('');
-  // 月の数字は表示範囲内の全月を出す。2桁月だけは小さくして隣接月との窮屈さを抑える。
-  const monthTexts = headerHeatmap.buildMonthSegments(cells)
-    .map(seg => {
-      const cx = (colX[seg.startCol] + colX[seg.endCol] + HEATMAP_CELL) / 2;
-      const digitClass = seg.month >= 10 ? ' header-heatmap-month-double' : '';
-      return `<text x="${cx}" y="${height / 2}" text-anchor="middle" dominant-baseline="central" class="header-heatmap-month${digitClass}">${seg.month}</text>`;
-    }).join('');
-  const rects = cells.map(c => {
-    const title = `${c.date}（${dow[c.row]}） ${c.count}件`;
-    return `<rect x="${colX[c.col]}" y="${c.row * HEATMAP_STEP}" width="${HEATMAP_CELL}" height="${HEATMAP_CELL}" rx="1.5" fill="var(--brand-fg)" fill-opacity="${HEATMAP_OPACITY[c.level]}"><title>${title}</title></rect>`;
-  }).join('');
-  headerHeatmapEl.innerHTML = `<svg class="header-heatmap-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${monthTexts}${lines}${rects}</svg>`;
-}
-
-let headerHeatmapResizeTimer = null;
-window.addEventListener('resize', () => {
-  clearTimeout(headerHeatmapResizeTimer);
-  headerHeatmapResizeTimer = setTimeout(() => { if (tickerShowsHeatmap()) scheduleHeaderHeatmapRender(); }, 200);
-});
-
-// --- ウェルカムメッセージ設定 (BM-092 / BT-428で全体設定タブへ統合) ---
-// 旧モーダルはBT-428で廃止し、設定パネルの「全体設定」タブに移した。
-// ヒートマップ(#header-heatmap)のクリックは従来どおり、このタブを開く近道として残す。
-const heatmapIntroSettingsSave = document.getElementById('heatmap-intro-settings-save');
-const heatmapIntroSettingsStatus = document.getElementById('heatmap-intro-settings-status');
-const settingsTickerDefaultModeEl = document.getElementById('settings-ticker-default-mode');
-const heatmapIntroTextEl = document.getElementById('heatmap-intro-text');
-const heatmapIntroSpeedEl = document.getElementById('heatmap-intro-speed');
-const heatmapIntroLitLevelEl = document.getElementById('heatmap-intro-lit-level');
 const settingsCardSizeEl = document.getElementById('settings-card-size');
 const settingsDescriptionZoomEl = document.getElementById('settings-description-zoom');
 
 // 全体設定タブを開いた時に、各欄へ現在値を反映する（BT-428）
 function populateGlobalSettings() {
   populateColumnOrder();
-  populateHeatmapIntroSettings();
   // ヘッダ/詳細画面の直接操作で変わった現在値を、全体設定を開くたびに表示する。
   settingsCardSizeEl.value = document.documentElement.getAttribute('data-card-size') || 'l';
   settingsDescriptionZoomEl.value = String(getDescriptionZoom());
@@ -3527,23 +3245,6 @@ document.getElementById('settings-card-comment-lines')?.addEventListener('change
 settingsDescriptionZoomEl.addEventListener('change', () => {
   setDescriptionZoom(Number(settingsDescriptionZoomEl.value));
 });
-
-async function populateHeatmapIntroSettings() {
-  heatmapIntroSettingsStatus.textContent = '';
-  // 起動時のヘッダー表示は個人のブラウザ設定(tickerMode)なので、サーバー取得と無関係にその場の値を反映する。
-  // 保存済みの値がoffの場合は(モーダル上の選択肢がログ/マップの2つしかないため)heatmapを初期選択にしておく。
-  settingsTickerDefaultModeEl.value = tickerMode === 'log' ? 'log' : 'heatmap';
-  await loadHeaderHeatmapIntroSettings();
-  heatmapIntroTextEl.value = headerHeatmapIntroSettings.text;
-  heatmapIntroSpeedEl.value = String(headerHeatmapIntroSettings.frameMs);
-  heatmapIntroLitLevelEl.value = String(headerHeatmapIntroSettings.litLevel);
-}
-
-if (headerHeatmapEl) {
-  headerHeatmapEl.style.cursor = 'pointer';
-  headerHeatmapEl.title = 'クリックして全体設定（ウェルカムメッセージ）を開く';
-  headerHeatmapEl.addEventListener('click', () => openSettingsPanel(activeWorkspace(), 'global'));
-}
 
 // --- メインボードの列の並び替え・表示切替 (BT-428, BM-173) ---
 // 列順はサーバーで全体共有し、表示状態はワークスペースごとのlocalStorageに保存する。
@@ -3720,96 +3421,6 @@ columnOrderSaveEl.addEventListener('click', async () => {
   }
 });
 
-heatmapIntroSettingsSave.addEventListener('click', async () => {
-  // 起動時のヘッダー表示(個人のブラウザ設定)は即時にlocalStorageへ反映する(既存のtickerToggleBtnと同じキー)
-  tickerMode = settingsTickerDefaultModeEl.value === 'log' ? 'log' : 'heatmap';
-  localStorage.setItem('tickerMode', tickerMode);
-  applyTickerVisibility();
-
-  // 文言・速度・濃淡レベル(アプリ共通設定)はサーバーへ保存する
-  heatmapIntroSettingsStatus.textContent = '保存中...';
-  try {
-    const res = await fetch('/api/header-heatmap-intro-settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: heatmapIntroTextEl.value.trim(),
-        frameMs: Number(heatmapIntroSpeedEl.value),
-        litLevel: Number(heatmapIntroLitLevelEl.value),
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || '保存に失敗しました');
-    headerHeatmapIntroSettings = { ...HEADER_HEATMAP_INTRO_DEFAULTS, ...data.settings };
-    heatmapIntroSettingsStatus.textContent = '保存したよ';
-  } catch (e) {
-    heatmapIntroSettingsStatus.textContent = `エラー: ${e.message}`;
-  }
-});
-
-applyTickerVisibility(); // ヒートマップ用のlet変数を宣言し終えた後に初期反映する
-
-// タスク変動(新規イベント)を検知した時の処理。ヒートマップ設定中ならログへ一時切替し、
-// 最後の変動から一定時間が過ぎたらヒートマップへ戻す(変動が続く間はタイマーを延長する)。
-function onHeaderTickerActivity() {
-  headerHeatmapDirty = true;
-  if (tickerMode !== 'heatmap') return;
-  clearTimeout(tickerLogHoldTimer);
-  tickerLogHoldTimer = setTimeout(() => {
-    tickerLogHoldTimer = null;
-    applyTickerVisibility();
-  }, TICKER_LOG_HOLD_MS);
-  applyTickerVisibility();
-}
-
-function headerTickerLineHtml(line) {
-  return `<div class="header-ticker-line" data-ticker-id="${line.id}" title="${escapeHtml(line.title)}">` +
-    `<span class="ticker-ts">${escapeHtml(line.time)}</span>` +
-    `<span class="ticker-id">${escapeHtml(line.taskId || '')}</span>` +
-    `<span class="ticker-action">${escapeHtml(line.action)}</span>` +
-    (line.detail ? ` <span class="ticker-detail">${escapeHtml(line.detail)}</span>` : '') +
-    (line.title ? ` <span class="ticker-title">${escapeHtml(line.title)}</span>` : '') +
-    `</div>`;
-}
-
-// data.recentEvents(occurred_at降順、buildRecentEvents()由来)を受け取り、ティッカーのDOMを更新する。
-// 既存行は再アニメーションさせず、新規行(id > 前回描画時の最大id)だけを先頭に差分追加する
-// 「コンソールにログが流れる」見た目に近づける(全行を毎回作り直すと既存行まで毎回フェードインし直して
-// ちらつくため、差分方式にした)。古い行はCSSのmaskで下端が自然にフェードアウトする。
-function renderHeaderTicker(events) {
-  if (tickerMode === 'off' || !headerTickerListEl) return; // OFF中はDOM更新コストをかけない
-  if (!Array.isArray(events) || typeof headerTicker === 'undefined') return;
-
-  const lines = headerTicker.toTickerLines(events); // 新しい順(先頭が最新)
-  const isFirstRender = headerTickerListEl.children.length === 0;
-
-  if (isFirstRender) {
-    // 初回表示は全件を一括表示する。流れてきた風のアニメーションは不要なので付けない。
-    headerTickerListEl.innerHTML = lines.map(headerTickerLineHtml).join('');
-    headerTickerListEl.querySelectorAll('.header-ticker-line').forEach(el => {
-      el.style.animation = 'none';
-      el.style.opacity = '1';
-      el.style.transform = 'none';
-    });
-  } else {
-    const newLines = lines.filter(line => line.id > headerTickerLastMaxId);
-    if (newLines.length > 0) onHeaderTickerActivity();
-    // newLinesは新しい順。DOM先頭に古い方から順に挿してprependすると、
-    // 最終的に一番新しい行がDOM最先頭(見た目の最上段)に来る。
-    for (let i = newLines.length - 1; i >= 0; i--) {
-      headerTickerListEl.insertAdjacentHTML('afterbegin', headerTickerLineHtml(newLines[i]));
-    }
-  }
-
-  // サーバー側がLIMIT 30で返す件数に合わせてDOM側も同じ件数まで切り詰める
-  // (差分追加だけだと長時間稼働でDOMが無限に増えるため)。
-  while (headerTickerListEl.children.length > lines.length) {
-    headerTickerListEl.removeChild(headerTickerListEl.lastElementChild);
-  }
-
-  if (lines.length > 0 && lines[0].id > headerTickerLastMaxId) headerTickerLastMaxId = lines[0].id;
-}
-
 function updateProjectFilter(projects) {
   wsFilterProjects = projects;
   wsFilterMainDropdown.render();
@@ -3866,7 +3477,6 @@ function connect() {
       if (data.projects) updateProjectFilter(data.projects);
       applySettings();
       renderBoard(currentBoardData);
-      renderHeaderTicker(data.recentEvents);
       refreshModalIfOpen();
       refreshQuickTipIfOpen(); // BM-159: TIPから期日・カテゴリ等を変えた後、開いたままのTIPの表示を最新にする
       refreshPlanBoardIfOpen();
@@ -7546,7 +7156,7 @@ function mergeKeepingDescription(lightItem) {
 }
 
 // BM-089: 子詳細モーダル(BT-366)と同じ考え方で、編集フォーム表示中は未保存の入力を
-// 壊さないよう再描画をスキップする。ボード全体やティッカー等(呼び出し元のws.message内の他処理)
+// 壊さないよう再描画をスキップする。ボード全体等(呼び出し元のws.message内の他処理)
 // は引き続き毎回更新されるため、ここで止まるのはこの1モーダルの表示だけ。
 function refreshModalIfOpen() {
   refreshChildModalIfOpen();

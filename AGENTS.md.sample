@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.37.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.38.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -73,6 +73,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
   - **【BT-201, BT-240で親のstatus条件を撤廃】`GET /api/board`のDONE列には、完了した子タスクが親の完了/未完了に関わらず`parentId`/`parentTitle`付きの単独itemとしても混在する**（親側の`children`配列にも同じ子は残るため、両方から拾うとカウント二重になる点に注意。`parentId`があるitemは「親側で既にカウント済みの完了子タスクの個別表示」なので、集計時はスキップするか除外して扱うこと）
   - **【BM-174, API 2.36.0】ワークスペース情報**: `GET /api/board`のレスポンスに`workspaceRepoMap`（プロジェクト表示名→Gitの`origin` URL）が付く。ワークスペースがGit管理外、`origin`未設定、またはGit取得に失敗した場合はそのワークスペースをマップから省略する。SSH形式のoriginはHTTPS形式へ正規化する。画面のワークスペース概要欄では、概要・ローカルパス・リポジトリURLを表示し、URLが無い場合はURL行を表示しない
   - **【BM-175, API 2.37.0】GitLab設定URLのフォールバック**: `workspaceRepoMap`は、ローカルワークスペースのGit `origin` URLを優先し、originを取得できない場合は`its-credentials.json`のワークスペース別GitLab `projectUrl`を使う。GitLab設定URLがあり、トークンが無い場合もURLは表示対象とする。GitLab設定の保存成功時はボードを再配信し、画面へ即時反映する。どちらのURLも無い場合はURL行を表示しない
+  - **【BT-497, API 2.38.0】ヘッダーのヒートマップ・ログ表示の廃止**: 画面を開くたびに`GET /api/activity`を全件取得して集計していたヘッダーのミニヒートマップと、直近イベントのログ表示を画面から撤去した（タスクが3000件規模になると全件同期SELECTでサーバーが止まり、`/api/health`も遅延するため）。これに伴い、`GET /api/board`・WebSocketのboardから`recentEvents`を削除し、`GET|POST /api/header-heatmap-intro-settings`を廃止した（呼ぶと404）。`config.json`の`headerHeatmapIntro`キーは使われなくなる（残っていても無害）。`GET /api/activity`の仕様は変えていない（履歴ダイアログ用）。あわせて`task_events(occurred_at,id)`・`task_events(task_id)`・`tasks(parent_id)`の索引を追加した（起動時に自動作成）
   - 状態変更: `POST /api/update-status {taskId, newStatus, actor?}` — `newStatus`はcode値 `todo`/`ready`/`do`/`done` のいずれか（**日本語ラベルではない**）
   - 今日やる: `POST /api/toggle-today {taskId, value?, actor?}` — レスポンスキーは `pinned`。EPICを指定すると子タスクへ一括適用し、旧形式で親自身に残ったpinも解除する。応答の`affectedTaskIds`は操作対象のタスクID配列
   - 実行中: `POST /api/toggle-running {taskId, value?, actor?}`
