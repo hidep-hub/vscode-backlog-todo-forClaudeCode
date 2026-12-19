@@ -22,7 +22,7 @@ description: Use when a user asks to use backlog-dashboard in a new workspace, a
 1. `GET http://localhost:<port>/api/health` で稼働中のダッシュボードを確認する。
 2. 利用者と `file`、未使用の`prefix`、`name`、`workspace`を確認する。
 3. `POST /api/create-workspace {file, prefix, name?, workspace?}` をUTF-8 JSONで呼ぶ。`config.json`、SQLite、旧Markdownを直接編集しない。
-4. `GET /api/board?doneDays=1` の`workspaceMap`と、テストタスクの採番を確認する。テストタスクはAPIで論理削除する。
+4. `GET /api/workspace-overview` の`workspaceMap`と、テストタスクの採番を確認する。テストタスクはAPIで論理削除する。
 
 ## Kiroルールの配置・更新
 

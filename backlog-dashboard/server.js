@@ -10,6 +10,7 @@ const githubClient = require('./github-client');
 const { getDb } = require('./db/connection');
 const { buildBoardFromDb, buildDoneItemsPage, doneSinceDate, buildTaskDetail, buildSearchResults, buildWorkspaceCounts } = require('./db/board');
 const { buildActivity } = require('./db/activity');
+const { buildWorkspaceOverview } = require('./db/overview');
 const tasksRepo = require('./db/tasks-repo');
 const categoriesRepo = require('./db/categories-repo');
 const { createBackupManager } = require('./db/backup');
@@ -484,6 +485,26 @@ function updateColumnOrder(orderedIds) {
   return { success: true, columns: orderedIds };
 }
 
+// ホーム画面のピン留めワークスペース (BT-498)。config.pinnedWorkspaces[](projects[].file)の順がピン行の並び順。
+// valueを省略すると反転する。登録済みのワークスペースだけ受け付ける。
+function setWorkspacePin(file, value) {
+  if (typeof file !== 'string' || !(config.projects || []).some(p => p.file === file)) {
+    return { success: false, error: 'unknown_workspace' };
+  }
+  if (value !== undefined && typeof value !== 'boolean') {
+    return { success: false, error: 'value must be boolean' };
+  }
+  const current = Array.isArray(config.pinnedWorkspaces) ? config.pinnedWorkspaces : [];
+  const pinned = current.includes(file);
+  const next = value === undefined ? !pinned : value;
+  if (next !== pinned) {
+    fs.copyFileSync(CONFIG_PATH, `${CONFIG_PATH}.bak`);
+    config.pinnedWorkspaces = next ? [...current, file] : current.filter(f => f !== file);
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n', 'utf8');
+  }
+  return { success: true, file, pinned: next, pinnedWorkspaces: config.pinnedWorkspaces || [] };
+}
+
 function readRequestBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -680,7 +701,7 @@ const MIME = {
 // をここでマージする。
 // BM-065: workspace(config.projects[].file)を指定すると、そのワークスペース分のみに絞った
 // board(description列を含まない軽量版)を返す。省略時は従来通り全ワークスペース分(All Projects)。
-// WebSocketのbroadcast(buildBoardForClients())は常に全量配信のまま(ワークスペース別配信は今回スコープ外、
+// WebSocketのbroadcastUpdate()は常に全量配信のまま(ワークスペース別配信は今回スコープ外、
 // BM-065説明欄の方針Aに従う)なので、ここでのworkspace絞り込みはGET /api/boardの
 // クエリパラメータ経由の呼び出しでのみ使われる。
 // BT-499: options.doneDays(1以上の整数)を渡すと、完了列は直近doneDays日(今日を含むJST)に完了したものだけを載せる。
@@ -716,6 +737,39 @@ function buildBoard(workspace = null, options = {}) {
 const BOARD_DONE_DAYS = 2; // 昨日と今日
 function buildBoardForClients() {
   return buildBoard(null, { doneDays: BOARD_DONE_DAYS });
+}
+
+// BT-498: ホーム画面(ワークスペースカード)・ヘッダのバッジ・実行中ストリップ用の軽量な概要。
+// boardのitem組み立てはせず、集計SQLだけで作る。画面が使う各種マップ(workspaceMap等)も同梱し、
+// boardを受け取る前(ホーム表示中)でもヘッダや各種ダイアログが動くようにする。
+function buildOverview() {
+  const db = getDb(BACKLOG_DIR);
+  return {
+    type: 'overview',
+    ...buildWorkspaceOverview(db, config, { repoMap: getWorkspaceRepoMap() }),
+    projects: [...new Set((config.projects || []).map(p => p.name).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'ja', { sensitivity: 'base' })),
+    workspaceMap: getWorkspaceMap(),
+    workspaceRepoMap: getWorkspaceRepoMap(),
+    workspaceSummaryMap: getWorkspaceSummaryMap(),
+    workspaceFilterMap: getWorkspaceFilterMap(),
+    projectFileMap: getProjectFileMap(),
+    projectPrefixMap: getProjectPrefixMap(),
+    defaultWorkspaceParent: config.defaultWorkspaceParent || '',
+  };
+}
+
+// 購読範囲(scope)の正規化。null=board不要(ホーム表示)、'*'=全ワークスペース、それ以外は登録済みのprojects[].file。
+// 不正な値はundefined。
+function normalizeScope(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (raw === '*') return '*';
+  if (typeof raw === 'string' && (config.projects || []).some(p => p.file === raw)) return raw;
+  return undefined;
+}
+
+function buildBoardMessage(scope) {
+  return { ...buildBoard(scope === '*' ? null : scope, { doneDays: BOARD_DONE_DAYS }), type: 'board', scope };
 }
 
 // プロジェクト表示名 → ワークスペースパスのマッピングを返す
@@ -813,7 +867,7 @@ const publicDir = path.join(__dirname, 'public');
 const handleTagsApi = createTagsApi({
   getDb: () => getDb(BACKLOG_DIR),
   readRequestBody,
-  onChange: () => broadcast(buildBoardForClients()),
+  onChange: () => broadcastUpdate(),
 });
 
 // タスクコメントAPI(BM-136)。コメントの追加・削除はカードの1行表示(boardのlatestComment)に
@@ -821,7 +875,7 @@ const handleTagsApi = createTagsApi({
 const handleCommentsApi = createCommentsApi({
   getDb: () => getDb(BACKLOG_DIR),
   readRequestBody,
-  onChange: () => broadcast(buildBoardForClients()),
+  onChange: () => broadcastUpdate(),
 });
 
 // カテゴリAPI(BM-105)。カテゴリ操作(改名/削除/統合)はtasks.categoryを書き換えboard表示に
@@ -829,7 +883,7 @@ const handleCommentsApi = createCommentsApi({
 const handleCategoriesApi = createCategoriesApi({
   getDb: () => getDb(BACKLOG_DIR),
   readRequestBody,
-  onChange: () => broadcast(buildBoardForClients()),
+  onChange: () => broadcastUpdate(),
 });
 
 // 外部ITS(Redmine/GitLab)連携の設定API(BM-071)。GitHubの設定済み判定は既存のgetGithubSettings()
@@ -842,7 +896,7 @@ const handleItsSettingsApi = createItsSettingsApi({
     const settings = getGithubSettings(prefix);
     return { configured: !!(settings.repoUrl && settings.hasToken) };
   },
-  onChange: () => broadcast(buildBoardForClients()),
+  onChange: () => broadcastUpdate(),
 });
 
 // エージェント運用ルールの同期状況の確認・同期API(BT-439。画面専用)。
@@ -858,7 +912,7 @@ const handleItsImportApi = createItsImportApi({
   getDb: () => getDb(BACKLOG_DIR),
   tasksRepo,
   readRequestBody,
-  onChange: () => broadcast(buildBoardForClients()),
+  onChange: () => broadcastUpdate(),
 });
 
 // 外部ITS(現時点ではRedmineのみ)の個別タスクへの紐づけAPI(BM-126)。GitHubのgithub-link-issue相当。
@@ -868,7 +922,7 @@ const handleItsLinkApi = createItsLinkApi({
   getDb: () => getDb(BACKLOG_DIR),
   tasksRepo,
   readRequestBody,
-  onChange: () => broadcast(buildBoardForClients()),
+  onChange: () => broadcastUpdate(),
 });
 
 function serveStatic(req, res) {
@@ -1374,7 +1428,7 @@ function serveStatic(req, res) {
 
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, actor: actionActor }));
-      broadcast(buildBoardForClients());
+      broadcastUpdate();
 
       if (isCompleting && existing.github_issue_number && project) {
         // updateStatus済み(自身はdone)の状態で、同じissueを共有する他タスクの完了状況からcloseするか決める(BM-158)
@@ -1402,7 +1456,7 @@ function serveStatic(req, res) {
         tasksRepo.reorder(db, orderedIds);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true }));
-        broadcast(buildBoardForClients());
+        broadcastUpdate();
       } catch (e) {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: e.message }));
@@ -1445,7 +1499,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, taskId, pinned, actor: actionActor, affectedTaskIds: children.length > 0 ? children.map(child => child.display_id) : [taskId] }));
-      broadcast(buildBoardForClients());
+      broadcastUpdate();
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -1473,8 +1527,35 @@ function serveStatic(req, res) {
       tasksRepo.setRunning(db, existing.workspace, taskId, running, actionActor);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, taskId, running, actor: actionActor }));
-      broadcast(buildBoardForClients());
+      broadcastUpdate();
     }).catch(e => {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+    });
+    return;
+  }
+
+  // API: GET /api/workspace-overview (BT-498: ホーム画面のワークスペースカード用の軽量な概要。
+  // boardのitem組み立てをせず、集計SQLだけで返す。WebSocket接続時に送られるoverviewと同じ内容)
+  if (req.url === '/api/workspace-overview' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(buildOverview()));
+    return;
+  }
+
+  // API: POST /api/toggle-workspace-pin {file, value?, actor?} (BT-498: ホーム画面のピン留めワークスペース)
+  if (req.url === '/api/toggle-workspace-pin' && req.method === 'POST') {
+    readRequestBody(req).then(({ file, value }) => {
+      const result = setWorkspacePin(file, value);
+      if (!result.success) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: result.error }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, file: result.file, pinned: result.pinned, pinnedWorkspaces: result.pinnedWorkspaces }));
+      broadcastUpdate();
+    }).catch(() => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
     });
@@ -1492,7 +1573,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, columns: result.columns }));
-      broadcast(buildBoardForClients());
+      broadcastUpdate();
     }).catch(() => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -1607,7 +1688,7 @@ function serveStatic(req, res) {
           res.end(JSON.stringify({
             ok: true, issueNumber: issue.number, issueUrl: issue.html_url, subIssues, failedChildIds,
           }));
-          broadcast(buildBoardForClients());
+          broadcastUpdate();
         })
         .catch((e) => {
           res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1682,7 +1763,7 @@ function serveStatic(req, res) {
           tasksRepo.setGithubLink(db, taskId, issue.number, issue.html_url, actor);
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: true, issueNumber: issue.number, issueUrl: issue.html_url, sharedWith }));
-          broadcast(buildBoardForClients());
+          broadcastUpdate();
         })
         .catch((e) => {
           res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1719,7 +1800,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, issueNumber: previous }));
-      broadcast(buildBoardForClients());
+      broadcastUpdate();
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -1883,7 +1964,7 @@ function serveStatic(req, res) {
           }
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: true, added, skipped }));
-          if (added > 0) broadcast(buildBoardForClients());
+          if (added > 0) broadcastUpdate();
         })
         .catch((e) => {
           res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1963,7 +2044,7 @@ function serveStatic(req, res) {
         });
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, id: created.display_id }));
-        broadcast(buildBoardForClients());
+        broadcastUpdate();
       } catch (e) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: e.message }));
@@ -2034,8 +2115,7 @@ function serveStatic(req, res) {
       if (result.success) {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, file: result.file, prefix: result.prefix, name: result.name, workspace: result.workspace }));
-        const board = buildBoardForClients();
-        broadcast(board);
+        broadcastUpdate();
       } else {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: result.error }));
@@ -2058,7 +2138,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, project: result.project, summary: result.summary }));
-      broadcast(buildBoardForClients());
+      broadcastUpdate();
     }).catch(() => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -2088,7 +2168,7 @@ function serveStatic(req, res) {
       if (attached.length > 0) {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, attached, failed }));
-        broadcast(buildBoardForClients());
+        broadcastUpdate();
       } else {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: failed[0] ? failed[0].error : 'attach failed', failed }));
@@ -2118,7 +2198,7 @@ function serveStatic(req, res) {
       tasksRepo.detachFromParent(db, taskId);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, id: taskId }));
-      broadcast(buildBoardForClients());
+      broadcastUpdate();
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -2140,7 +2220,7 @@ function serveStatic(req, res) {
         const result = tasksRepo.moveWorkspace(db, taskId, targetFile, config.projects);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, oldId: result.oldId, newId: result.newId, targetFile: result.targetFile }));
-        broadcast(buildBoardForClients());
+        broadcastUpdate();
       } catch (e) {
         const statusCode = e.code === 'has_children' ? 409 : 404;
         res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2167,7 +2247,7 @@ function serveStatic(req, res) {
       try {
         const result = tasksRepo.appendDescription(getDb(BACKLOG_DIR), taskId, text, { timestamp, actor });
         send(200, { ok: true, ...result });
-        broadcast(buildBoardForClients());
+        broadcastUpdate();
       } catch (e) {
         const status = e.code === 'not_found' ? 404 : (e.code === 'invalid_text' || e.code === 'invalid_timestamp') ? 400 : 500;
         send(status, { error: e.code || 'internal_error', message: e.message });
@@ -2259,7 +2339,7 @@ function serveStatic(req, res) {
       if (artifacts !== undefined) tasksRepo.setArtifacts(db, taskId, artifacts);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true }));
-      broadcast(buildBoardForClients());
+      broadcastUpdate();
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -2288,7 +2368,7 @@ function serveStatic(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, succeeded, failed }));
-      if (succeeded.length > 0) broadcast(buildBoardForClients());
+      if (succeeded.length > 0) broadcastUpdate();
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
@@ -2309,7 +2389,7 @@ function serveStatic(req, res) {
         tasksRepo.softDelete(db, taskId);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true }));
-        broadcast(buildBoardForClients());
+        broadcastUpdate();
       } catch (e) {
         const statusCode = e.code === 'has_children' ? 409 : 404;
         res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2358,20 +2438,40 @@ const server = http.createServer(serveStatic);
 
 const wss = new WebSocketServer({ server });
 
-function broadcast(data) {
-  const json = JSON.stringify(data);
-  wss.clients.forEach(client => {
-    if (client.readyState === 1) { // OPEN
-      client.send(json);
-    }
-  });
+// BT-498: 変更を全クライアントへ配る。
+// - 全クライアントへ軽量なoverview(件数・実行中・ピン等)を送る
+// - boardは、購読(subscribe)している接続にだけ、購読範囲ごとに1回だけ構築して送る
+// - 接続が無ければ何も構築しない(AIエージェントのAPI操作のたびに全量boardを作っていた無駄をなくす)
+function broadcastUpdate() {
+  const clients = [...wss.clients].filter(client => client.readyState === 1); // OPEN
+  if (clients.length === 0) return;
+  const overviewJson = JSON.stringify(buildOverview());
+  const boardJsonByScope = new Map();
+  for (const client of clients) {
+    client.send(overviewJson);
+    const scope = client.boardScope;
+    if (!scope) continue;
+    if (!boardJsonByScope.has(scope)) boardJsonByScope.set(scope, JSON.stringify(buildBoardMessage(scope)));
+    client.send(boardJsonByScope.get(scope));
+  }
 }
 
 wss.on('connection', (ws) => {
   console.log('[ws] Client connected');
-  // 接続時に現在のボードを送信
-  const board = buildBoardForClients();
-  ws.send(JSON.stringify(board));
+  ws.boardScope = null; // 画面が{type:'subscribe'}を送るまでboardは送らない
+  ws.send(JSON.stringify(buildOverview()));
+  ws.on('message', (raw) => {
+    let msg;
+    try { msg = JSON.parse(raw.toString()); } catch { return; }
+    if (!msg || msg.type !== 'subscribe') return;
+    const scope = normalizeScope(msg.scope);
+    if (scope === undefined) {
+      ws.send(JSON.stringify({ type: 'error', error: 'invalid_scope', message: '未登録のワークスペースです' }));
+      return;
+    }
+    ws.boardScope = scope;
+    if (scope) ws.send(JSON.stringify(buildBoardMessage(scope)));
+  });
 });
 
 // ============================================================

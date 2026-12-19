@@ -1,0 +1,80 @@
+'use strict';
+
+// BT-498: ホーム画面(ワークスペースカード)の純粋ロジック(並び順・相対時間・カードHTML)の検証。
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const homeLogic = require('../public/home-logic');
+
+const ws = (file, updatedAt, extra = {}) => ({
+  file, name: file.toUpperCase(), prefix: file.slice(0, 2).toUpperCase(), path: `C:\\work\\${file}`, summary: '',
+  repoUrl: '', counts: { do: 0, ready: 0, todo: 0, done: 0 }, total: 0, updatedAt, pinned: false,
+  running: [], runningTotal: 0, categories: [], ...extra,
+});
+
+test('splitWorkspaces: ピン行はピンした順、通常行は最終更新が新しい順(更新なしは最後)', () => {
+  const overview = {
+    workspaces: [ws('a', '2026-12-01T00:00:00Z'), ws('b', '2026-12-19T00:00:00Z'), ws('c', null), ws('d', '2026-12-10T00:00:00Z'), ws('e', null)],
+    pinned: ['d', 'a', 'gone'],
+  };
+  const { pinned, others } = homeLogic.splitWorkspaces(overview);
+  assert.deepEqual(pinned.map(w => w.file), ['d', 'a'], '存在しないピンは無視し、ピンした順');
+  assert.deepEqual(others.map(w => w.file), ['b', 'c', 'e'], 'ピン留め分は通常行に重ねない。更新なしは名前順で最後');
+});
+
+test('formatRelativeTime: 相対表記と、1週間以上前の日付(JST)', () => {
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  assert.equal(homeLogic.formatRelativeTime('2026-12-19T11:59:40Z', now), 'たった今');
+  assert.equal(homeLogic.formatRelativeTime('2026-12-19T11:30:00Z', now), '30分前');
+  assert.equal(homeLogic.formatRelativeTime('2026-12-19T09:00:00Z', now), '3時間前');
+  assert.equal(homeLogic.formatRelativeTime('2026-12-17T12:00:00Z', now), '2日前');
+  assert.equal(homeLogic.formatRelativeTime('2026-11-30T20:00:00Z', now), '2026-12-01', 'JSTでは翌日');
+  assert.equal(homeLogic.formatRelativeTime(null, now), '');
+});
+
+test('buildCardHtml: 名前・prefix・概要・パス・件数・実行中・カテゴリ・最終更新を出し、HTMLをエスケープする', () => {
+  const html = homeLogic.buildCardHtml(ws('alpha', '2026-12-19T11:00:00Z', {
+    name: 'Al<pha>', summary: '概要&説明', repoUrl: 'https://example.com/repo', pinned: true,
+    counts: { do: 2, ready: 0, todo: 5, done: 100 },
+    running: [{ id: 'AL-001', title: 'タスク<1>', agentId: 'claude-code', parentId: null }], runningTotal: 7,
+    categories: [{ name: '機能追加', color: '#3366cc', count: 4 }],
+  }), {
+    now: Date.parse('2026-12-19T12:00:00Z'),
+    agentMeta: (id) => ({ label: id === 'claude-code' ? 'Claude Code' : id, icon: 'claude-icon.png' }),
+    categoryBadge: (name, color) => `<span class="cat" data-color="${color}">${name}</span>`,
+  });
+  assert.match(html, /data-project="Al&lt;pha&gt;"/);
+  assert.match(html, /class="home-card is-pinned"/);
+  assert.match(html, />AL<\/span>/, 'prefix');
+  assert.match(html, /概要&amp;説明/);
+  assert.match(html, /C:\\work\\alpha/);
+  assert.match(html, /<b>2<\/b><span>DO<\/span>/);
+  assert.match(html, /home-count-ready is-zero/, '0件は薄く');
+  assert.match(html, /AL-001/);
+  assert.match(html, /タスク&lt;1&gt;/);
+  assert.match(html, /alt="Claude Code"/, '実行中のアクター');
+  assert.match(html, /他 6 件が実行中/, '表示分を除いた件数');
+  assert.match(html, /data-color="#3366cc">機能追加<\/span><span class="home-cat-count">4</);
+  assert.match(html, /最終更新 1時間前/);
+  assert.match(html, /href="https:\/\/example.com\/repo"/);
+  assert.match(html, /data-pin-file="alpha" aria-pressed="true"/);
+});
+
+test('buildCardHtml: 概要・実行中・カテゴリが無いカードは、その枠を出さない', () => {
+  const html = homeLogic.buildCardHtml(ws('beta', null));
+  assert.match(html, /概要は未設定です/);
+  assert.match(html, /更新なし/);
+  assert.doesNotMatch(html, /home-card-running|home-card-cats|home-card-repo/);
+});
+
+test('buildCardHtml: http(s)以外のリポジトリURLはリンクにしない', () => {
+  const html = homeLogic.buildCardHtml(ws('gamma', null, { repoUrl: 'javascript:alert(1)' }));
+  assert.doesNotMatch(html, /home-card-repo|javascript:/);
+});
+
+test('buildStatsHtml: 全体の件数', () => {
+  const html = homeLogic.buildStatsHtml({ do: 3, ready: 2, todo: 10, done: 500, total: 515, workspaces: 9, running: 1 });
+  assert.match(html, /home-stat-do"><span class="home-stat-num">3</);
+  assert.match(html, /<dt>ワークスペース<\/dt><dd>9<\/dd>/);
+  assert.match(html, /<dt>合計<\/dt><dd>515<\/dd>/);
+});
