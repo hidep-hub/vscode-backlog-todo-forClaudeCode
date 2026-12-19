@@ -10080,8 +10080,12 @@ body.is-home #board-lane-mode-btn {
 
 .home-card-repo:hover { color: var(--accent); }
 
-/* さらに狭い時は、左ペインを上に回して横並びのコンパクトな帯にし、カードは幅が許す限り複数列のままにする */
-@media (max-width: 820px) {
+/* さらに狭い時は、左ペインを上に回して横並びのコンパクトな帯にし、カードは幅が許す限り複数列のままにする
+   BT-506: このブロックはHOME画面(.home-*)だけの設定。ブレークポイントは、左ペインを横に置いたまま
+   カードが2列(最小290px×2+隙間12px)を保てなくなる幅(左ペイン232px+隙間24px+余白40px+スクロールバー込みで約905px)より
+   少し大きい値にそろえる。これより小さいと、左ペインが上に移るまでの間だけ1列になってしまう。
+   調整する時は、HOME画面を幅を変えながら列数を計測して、2列が途切れないことを確認する。 */
+@media (max-width: 920px) {
   .home-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .home-side {
     position: static;
@@ -10100,6 +10104,12 @@ body.is-home #board-lane-mode-btn {
   .home-stats-meta { flex: 1 1 130px; }
   .home-side-btn { flex: 1 1 150px; }
   .home-cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+}
+
+/* BT-506: 左ペインが上に移った直後(約840〜920px)は、カード領域が広がって最小幅260pxなら3列入ってしまい、
+   直前の2列から列数が増えて戻る(2→3→2)。この帯だけは2列に固定して、幅を狭めた時の列数を減る一方にそろえる。 */
+@media (min-width: 840px) and (max-width: 920px) {
+  .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* --- BT-507: 幅狭時(列が縦に積まれる時)の正方形タイル表示 ---
