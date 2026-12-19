@@ -78,3 +78,25 @@ test('buildStatsHtml: 全体の件数', () => {
   assert.match(html, /<dt>ワークスペース<\/dt><dd>9<\/dd>/);
   assert.match(html, /<dt>合計<\/dt><dd>515<\/dd>/);
 });
+
+// --- BT-500: ブラウザの戻る/進む(履歴)対応 ---
+
+test('makeNavState / isSameNavState: ホームのfilterは常に空で、同じ状態は同一とみなす', () => {
+  assert.deepEqual(homeLogic.makeNavState('home', 'Alpha'), { bt: 'nav', mode: 'home', filter: '' });
+  assert.deepEqual(homeLogic.makeNavState('board', 'Alpha'), { bt: 'nav', mode: 'board', filter: 'Alpha' });
+  assert.equal(homeLogic.isSameNavState(homeLogic.makeNavState('board', 'Alpha'), homeLogic.makeNavState('board', 'Alpha')), true);
+  assert.equal(homeLogic.isSameNavState(homeLogic.makeNavState('board', 'Alpha'), homeLogic.makeNavState('board', 'Beta')), false);
+  assert.equal(homeLogic.isSameNavState(homeLogic.makeNavState('board', ''), homeLogic.makeNavState('home', '')), false, '全体ボードとホームは別');
+  assert.equal(homeLogic.isSameNavState(null, homeLogic.makeNavState('home', '')), false, '状態の無いエントリは別');
+});
+
+test('resolveNavState: 本アプリの状態だけを復元し、存在しないワークスペースはホームにする', () => {
+  const projects = ['Alpha', 'Beta'];
+  assert.deepEqual(homeLogic.resolveNavState(homeLogic.makeNavState('home', ''), projects), { mode: 'home', filter: '' });
+  assert.deepEqual(homeLogic.resolveNavState(homeLogic.makeNavState('board', 'Alpha'), projects), { mode: 'board', filter: 'Alpha' });
+  assert.deepEqual(homeLogic.resolveNavState(homeLogic.makeNavState('board', ''), projects), { mode: 'board', filter: '' }, '全体ボード');
+  assert.deepEqual(homeLogic.resolveNavState(homeLogic.makeNavState('board', 'Gone'), projects), { mode: 'home', filter: '' }, '削除されたワークスペース');
+  assert.equal(homeLogic.resolveNavState(null, projects), null);
+  assert.equal(homeLogic.resolveNavState({ foo: 1 }, projects), null, '他のコードが積んだ状態は無視');
+  assert.equal(homeLogic.resolveNavState({ bt: 'nav', mode: 'board', filter: 1 }, projects), null, '壊れた状態');
+});

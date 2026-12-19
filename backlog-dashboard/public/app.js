@@ -278,6 +278,9 @@ function resolveInitialFilter() {
  * 登録が無くなったワークスペースを指していた場合はホームにする。
  */
 function resolveInitialView(projects) {
+  // リロードや、戻る/進むで開き直した時は、そのエントリの表示を優先して復元する(BT-500)
+  const nav = homeLogic.resolveNavState(history.state, projects);
+  if (nav) return nav;
   const stored = getSessionFilter();
   const exists = (name) => !name || (projects || []).includes(name);
   if (stored === HOME_VALUE) return { mode: 'home', filter: '' };
@@ -2929,9 +2932,10 @@ async function launchBoardLaneWorkspace(btnEl, project, editor) {
 
 // --- Project Filter ---
 // メインボードの絞り込みを切り替える（ドロップダウン操作と、設定パネルでの保存の両方から使う）
-function applyMainFilter(project) {
+function applyMainFilter(project, { fromHistory = false } = {}) {
   currentFilter = project;
   viewMode = 'board';
+  if (!fromHistory) pushNavState(); // BT-500: ワークスペースの切り替えごとに履歴へ積む(戻るで前の表示へ)
   showBoardView();
   if (wsFilterMainDropdown) wsFilterMainDropdown.render();
   if (wsFilterPlanDropdown) wsFilterPlanDropdown.render();
@@ -2964,6 +2968,24 @@ function sendSubscribe() {
   ws.send(JSON.stringify({ type: 'subscribe', scope: desiredScope() }));
 }
 
+// --- ブラウザの戻る/進む (BT-500) ---
+function pushNavState() {
+  const next = homeLogic.makeNavState(viewMode, currentFilter);
+  if (homeLogic.isSameNavState(history.state, next)) return;
+  history.pushState(next, '');
+}
+
+window.addEventListener('popstate', (e) => {
+  if (viewMode === null || !e.state || e.state.bt !== 'nav') return;
+  const nav = homeLogic.resolveNavState(e.state, overviewData && overviewData.projects);
+  if (!nav || nav.mode === 'home') {
+    goHome({ fromHistory: true });
+    if (!nav) history.replaceState(homeLogic.makeNavState('home', ''), ''); // 指していたワークスペースが無い
+  } else {
+    applyMainFilter(nav.filter, { fromHistory: true });
+  }
+});
+
 function showBoardLoading() {
   const overlay = document.getElementById('board-initial-loading-overlay');
   if (overlay) overlay.hidden = false;
@@ -2993,10 +3015,11 @@ function homeBoardStub(overview) {
   };
 }
 
-function goHome() {
+function goHome({ fromHistory = false } = {}) {
   if (viewMode === 'home') return;
   viewMode = 'home';
   currentFilter = '';
+  if (!fromHistory) pushNavState();
   setSessionFilter(HOME_VALUE);
   sendSubscribe(); // scope=null: boardの配信を止める
   if (overviewData) {
@@ -3673,6 +3696,8 @@ function handleOverviewMessage(data) {
     const view = resolveInitialView(data.projects);
     viewMode = view.mode;
     currentFilter = view.filter;
+    // 起動直後の表示は履歴に追加せず、いまのエントリの状態として登録する(BT-500)
+    history.replaceState(homeLogic.makeNavState(viewMode, currentFilter), '');
   }
   if (data.projects) updateProjectFilter(data.projects);
   renderWsFilterCounts(data);

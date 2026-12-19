@@ -115,5 +115,32 @@
       + `<div><dt>合計</dt><dd>${esc(t.total || 0)}</dd></div></dl>`;
   }
 
-  return { splitWorkspaces, formatRelativeTime, buildCardHtml, buildStatsHtml, STATUS_CHIPS };
+  // --- 戻る/進む(ブラウザの履歴)対応 (BT-500) ---
+  // ホームとボードの切り替えは画面内の状態だけで行うため、切り替えのたびに履歴へ状態(表示モードとワークスペース)を積み、
+  // 戻る/進むでその状態へ復元する。URLは変えない(?workspace=はVS Codeなどから開く時の指定のため)。
+
+  /** 履歴エントリに持たせる表示状態。ホームのfilterは常に''。 */
+  function makeNavState(mode, filter) {
+    return { bt: 'nav', mode, filter: mode === 'home' ? '' : (filter || '') };
+  }
+
+  /** 同じ表示状態か(同じ状態を二重に積まないため)。 */
+  function isSameNavState(a, b) {
+    return !!a && !!b && a.bt === 'nav' && b.bt === 'nav' && a.mode === b.mode && (a.filter || '') === (b.filter || '');
+  }
+
+  /**
+   * 履歴エントリの状態を検証して、復元する表示を返す。
+   * 本アプリの状態でなければnull(復元しない)。存在しないワークスペースを指す場合はホームにする。
+   * @returns {{mode: 'home'|'board', filter: string}|null}
+   */
+  function resolveNavState(state, projects) {
+    if (!state || state.bt !== 'nav') return null;
+    if (state.mode === 'home') return { mode: 'home', filter: '' };
+    if (state.mode !== 'board' || typeof state.filter !== 'string') return null;
+    if (state.filter && !(projects || []).includes(state.filter)) return { mode: 'home', filter: '' };
+    return { mode: 'board', filter: state.filter };
+  }
+
+  return { splitWorkspaces, formatRelativeTime, buildCardHtml, buildStatsHtml, makeNavState, isSameNavState, resolveNavState, STATUS_CHIPS };
 });
