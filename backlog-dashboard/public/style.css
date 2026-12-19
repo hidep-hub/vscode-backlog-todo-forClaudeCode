@@ -2899,6 +2899,14 @@ body {
     overflow-y: auto;
   }
 
+  /* BT-504: 縦積みでは.detail-split全体がスクロール領域になり、その右端のスクロールバーの▲が、
+     モーダル上端の余白(24px)の直下から始まって、右上の分割・閉じるボタン(上から12〜44px)と被っていた。
+     上の余白を、ボタンの下端(44px)より下まで広げ、スクロール領域をボタンの下から始める
+     (2ペイン表示は元から44pxで、.detail-dockedのルールが優先される) */
+  .modal-content.detail-modal-content {
+    padding-top: 48px;
+  }
+
   .detail-split-left,
   .detail-split-right {
     flex: 0 0 auto;
@@ -9171,6 +9179,14 @@ body.detail-splitter-dragging {
   color: var(--text-muted);
   cursor: pointer;
   transition: background 0.15s;
+  z-index: 3; /* BT-504: 縦積み時のタイトル部(.detail-split-fixed の sticky、z-index:2)より前面に置く */
+}
+
+/* BT-504: 900px以下の縦積み(BT-494)では、タイトル部が position:sticky; z-index:2 で左カラム全幅に広がり、
+   z-index未指定だった右上の分割ボタンがその下に潜って、上端しか見えず×と重なって見えていた。
+   右上の2ボタン(分割・閉じる)はstickyより前面に出す。×は共通クラスのため、詳細モーダル内だけに限定する */
+.modal-content.detail-modal-content > .modal-close {
+  z-index: 3;
 }
 
 .detail-layout-btn:hover {
