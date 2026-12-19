@@ -331,9 +331,10 @@ body.dev-instance {
 .theme-preset, .theme-custom-color { align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); cursor: pointer; display: flex; font: inherit; font-size: .76rem; gap: 6px; min-width: 0; padding: 6px 7px; text-align: left; }
 .theme-preset:hover, .theme-preset.is-selected { border-color: var(--accent); background: var(--card-hover); }
 .theme-preset-swatch { background: var(--preset-accent); border-radius: 50%; flex: 0 0 12px; height: 12px; width: 12px; }
-.theme-custom-color { cursor: default; flex-wrap: wrap; gap: 8px; grid-column: span 2; }
+.theme-custom-color { cursor: default; flex-wrap: nowrap; gap: 8px; grid-column: span 2; justify-content: space-between; } /* BT-495: 見本+その他の色を1行に */
 .theme-custom-label { font-weight: 600; width: 100%; }
-.theme-custom-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.theme-custom-swatches { display: flex; flex-wrap: nowrap; gap: 6px; min-width: 0; }
+.theme-custom-swatches .tag-swatch { flex: 0 0 auto; height: 20px; width: 20px; }
 /* .settings-group label/input (後方定義) に負けないよう .settings-group 配下で指定する */
 .settings-group .theme-custom-picker { align-items: center; color: var(--text-muted); cursor: pointer; display: inline-flex; font-weight: 400; gap: 6px; margin-bottom: 0; text-transform: none; letter-spacing: normal; }
 .settings-group .theme-custom-picker input { background: transparent; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; height: 28px; padding: 0; width: 34px; }
@@ -3931,6 +3932,8 @@ body {
   width: 90%;
   position: relative;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  max-height: 92vh; /* BT-495: 狭い/低い画面でも収め、内部スクロールで最下部へ届くようにする */
+  overflow-y: auto;
 }
 
 .settings-panel h3 {
@@ -3999,11 +4002,28 @@ body {
 
 .column-visibility-list {
   list-style: none;
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* BT-495: 列の表示切替は列順のプレビューカードを使わず、ラベル+目のアイコンのチップ1行にする */
+.column-visibility-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.column-visibility-item.is-column-hidden {
+  opacity: 0.72;
 }
 
 .column-order-item {
@@ -4052,7 +4072,7 @@ body {
 }
 
 .column-visibility-hint {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   color: var(--text-muted);
   font-size: 0.7rem;
   line-height: 1.4;
@@ -4062,7 +4082,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 0 0 8px;
+  margin: 0 0 6px;
 }
 
 .column-visibility-actions button {
@@ -4177,8 +4197,7 @@ body {
 }
 
 @media (max-width: 640px) {
-  .column-order-list,
-  .column-visibility-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .column-order-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* バッジ行右端の全体設定ボタン (BT-428)。見た目は左端のbadge-mode-btnと揃える */
@@ -9370,3 +9389,15 @@ html[data-board-compact] .column-compact {
 .weekly-excluded-item .weekly-small-btn { flex-shrink: 0; white-space: nowrap; }
 .weekly-excluded-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 0.78rem; }
 .weekly-excluded-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* --- BT-495: 連携(GitHub/Redmine/GitLab)の折りたたみ。見出しに設定状態のバッジを出す --- */
+.settings-integration { margin-bottom: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; }
+.settings-integration[open] { padding-bottom: 6px; }
+.settings-integration-summary { align-items: center; cursor: pointer; display: flex; gap: 8px; justify-content: space-between; list-style: none; padding: 8px 0; }
+.settings-integration-summary::-webkit-details-marker { display: none; }
+.settings-integration-summary::before { color: var(--text-muted); content: '▸'; flex: 0 0 auto; font-size: .7rem; }
+.settings-integration[open] > .settings-integration-summary::before { content: '▾'; }
+.settings-integration-summary .settings-brand-label { align-items: center; display: flex; flex: 1 1 auto; font-size: .75rem; font-weight: 600; gap: 6px; min-width: 0; }
+.settings-integration-badge { border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted); flex: 0 0 auto; font-size: .68rem; padding: 1px 8px; }
+.settings-integration-badge[data-state="configured"] { background: color-mix(in srgb, #3f8f6b 22%, transparent); border-color: #3f8f6b; color: var(--text); }
+.settings-integration-badge[data-state="partial"] { background: color-mix(in srgb, #c9a227 22%, transparent); border-color: #c9a227; color: var(--text); }

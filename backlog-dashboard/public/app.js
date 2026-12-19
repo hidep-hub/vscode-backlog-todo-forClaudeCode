@@ -309,19 +309,15 @@ const THEME_PRESETS = {
 };
 
 // BT-417: Workspace Themeのカスタム色の見本。原色を避け、彩度を抑えてライト/ダーク両方で映える中間トーンで揃える
+// BT-495: 設定画面の高さを縮めるため、近い色を省いて1行(7色+その他の色)に収める
 const THEME_CUSTOM_SWATCHES = [
   { name: 'ネイビー', value: '#3d5a80' },
-  { name: 'スレートブルー', value: '#5b7fa6' },
   { name: 'ダスティティール', value: '#4f9a94' },
   { name: 'シーグリーン', value: '#3f8f6b' },
-  { name: 'セージ', value: '#7a9e7e' },
-  { name: 'オリーブ', value: '#8a9a5b' },
   { name: 'マスタード', value: '#c9a227' },
   { name: 'テラコッタ', value: '#c8744f' },
-  { name: 'コーラル', value: '#e07a6b' },
   { name: 'ダスティローズ', value: '#c76d84' },
   { name: 'モーヴ', value: '#9b7bb3' },
-  { name: 'ラベンダー', value: '#8b8fd1' },
 ];
 
 function mixColors(first, second, amount) {
@@ -513,11 +509,10 @@ function renderWorkspaceThemeSettings(settings, workspace) {
       <span class="theme-preset-swatch"></span>${preset.label}
     </button>`).join('') + `
     <div class="theme-custom-color">
-      <span class="theme-custom-label">Custom</span>
       <div class="theme-custom-swatches" role="group" aria-label="カスタム色の見本">${THEME_CUSTOM_SWATCHES.map(c => `
         <button type="button" class="tag-swatch" data-custom="${c.value}" title="${c.name}" aria-label="${c.name}" aria-pressed="${(draft.custom || '').toLowerCase() === c.value}" style="background:${c.value}"></button>`).join('')}
       </div>
-      <label class="theme-custom-picker" title="見本にない色を選ぶ">その他の色 <input type="color" id="workspace-custom-accent" value="${draft.custom || '#38bdf8'}"></label>
+      <label class="theme-custom-picker" title="見本にない色を選ぶ">その他 <input type="color" id="workspace-custom-accent" value="${draft.custom || '#38bdf8'}"></label>
     </div>`;
   themePresetGridEl.querySelectorAll('[data-custom]').forEach(button => button.addEventListener('click', () => {
     workspaceThemeDraft = { workspace, theme: { custom: button.dataset.custom, mode: systemMode() } };
@@ -745,6 +740,7 @@ async function loadGithubSettingsForSelectedProject() {
     settingsGithubStatusEl.textContent = settingsWorkspace ? 'このワークスペースはGitHub連携の対象外です' : '上でワークスペースを選択してください';
     settingsGithubTokenEl.placeholder = 'トークンを入力（未入力なら既存を保持）';
     settingsGithubHintEl.style.display = 'none';
+    setIntegrationBadge('github', { available: false });
     return;
   }
   try {
@@ -752,6 +748,7 @@ async function loadGithubSettingsForSelectedProject() {
     const data = await readJsonOrStatusError(res);
     settingsGithubRepoUrlEl.value = data.repoUrl || '';
     setSettingsStatus(settingsGithubStatusEl, data.hasToken ? 'トークン設定済み' : '未設定');
+    setIntegrationBadge('github', { url: data.repoUrl, hasToken: data.hasToken });
     // トークン自体の値は表示せず、設定済みかどうかをplaceholderのマスク表示で示す
     settingsGithubTokenEl.placeholder = data.hasToken
       ? '●●●●●●●●●●●●（設定済み・変更する場合のみ入力）'
@@ -759,6 +756,7 @@ async function loadGithubSettingsForSelectedProject() {
     settingsGithubHintEl.style.display = data.hasToken ? 'none' : 'block';
   } catch (e) {
     setSettingsStatus(settingsGithubStatusEl, `取得エラー: ${e.message}`, { isError: true });
+    setIntegrationBadge('github', { available: false });
   }
 }
 
@@ -782,6 +780,15 @@ async function readJsonOrStatusError(res) {
 function setSettingsStatus(el, text, { isError = false } = {}) {
   el.textContent = text;
   el.classList.toggle('is-error', isError);
+}
+
+// BT-495: 折りたたんだ連携の見出しに「設定済み/未設定」を出す(判定はsettings-integration-logic.js)
+function setIntegrationBadge(key, info) {
+  const el = document.getElementById(`settings-${key}-badge`);
+  if (!el) return;
+  const result = window.settingsIntegrationLogic.describeIntegrationState(info);
+  el.textContent = result.label;
+  el.dataset.state = result.state;
 }
 
 settingsGithubSaveEl.addEventListener('click', async () => {
@@ -819,6 +826,7 @@ async function loadRedmineSettingsForSelectedProject() {
     settingsRedmineProjectUrlEl.value = '';
     settingsRedmineStatusEl.textContent = settingsWorkspace ? 'このワークスペースはRedmine連携の対象外です' : '上でワークスペースを選択してください';
     settingsRedmineTokenEl.placeholder = 'APIキーを入力（未入力なら既存を保持）';
+    setIntegrationBadge('redmine', { available: false });
     return;
   }
   try {
@@ -827,11 +835,13 @@ async function loadRedmineSettingsForSelectedProject() {
     const redmine = data.redmine || {};
     settingsRedmineProjectUrlEl.value = redmine.projectUrl || '';
     setSettingsStatus(settingsRedmineStatusEl, redmine.hasToken ? 'APIキー設定済み' : '未設定');
+    setIntegrationBadge('redmine', { url: redmine.projectUrl, hasToken: redmine.hasToken });
     settingsRedmineTokenEl.placeholder = redmine.hasToken
       ? '●●●●●●●●●●●●（設定済み・変更する場合のみ入力）'
       : 'APIキーを入力（未入力なら既存を保持）';
   } catch (e) {
     setSettingsStatus(settingsRedmineStatusEl, `取得エラー: ${e.message}`, { isError: true });
+    setIntegrationBadge('redmine', { available: false });
   }
 }
 
@@ -870,6 +880,7 @@ async function loadGitlabSettingsForSelectedProject() {
     settingsGitlabProjectUrlEl.value = '';
     settingsGitlabStatusEl.textContent = settingsWorkspace ? 'このワークスペースはGitLab連携の対象外です' : '上でワークスペースを選択してください';
     settingsGitlabTokenEl.placeholder = 'トークンを入力（未入力なら既存を保持）';
+    setIntegrationBadge('gitlab', { available: false });
     return;
   }
   try {
@@ -878,11 +889,13 @@ async function loadGitlabSettingsForSelectedProject() {
     const gitlab = data.gitlab || {};
     settingsGitlabProjectUrlEl.value = gitlab.projectUrl || '';
     setSettingsStatus(settingsGitlabStatusEl, gitlab.hasToken ? 'トークン設定済み' : '未設定');
+    setIntegrationBadge('gitlab', { url: gitlab.projectUrl, hasToken: gitlab.hasToken });
     settingsGitlabTokenEl.placeholder = gitlab.hasToken
       ? '●●●●●●●●●●●●（設定済み・変更する場合のみ入力）'
       : 'トークンを入力（未入力なら既存を保持）';
   } catch (e) {
     setSettingsStatus(settingsGitlabStatusEl, `取得エラー: ${e.message}`, { isError: true });
+    setIntegrationBadge('gitlab', { available: false });
   }
 }
 
@@ -3622,18 +3635,13 @@ function renderColumnVisibility() {
     const visible = isStatusColumnVisible(c.id, workspace);
     const visibilityLabel = visible ? `${c.label}を非表示` : `${c.label}を表示`;
     return `
-    <li class="column-order-item${visible ? '' : ' is-column-hidden'}" data-id="${escapeHtml(c.id)}">
-      <div class="column-order-preview-header">
-        <div class="column-order-preview-top">
-          <span class="column-order-label">${escapeHtml(c.label || c.id)}</span>
-          <button type="button" class="column-visibility-btn${visible ? ' is-visible' : ' is-hidden'}" data-visibility-toggle title="${escapeHtml(visibilityLabel)}" aria-label="${escapeHtml(visibilityLabel)}" aria-pressed="${visible}"${workspaceSelected ? '' : ' disabled'}><span class="material-icon icon-visibility" aria-hidden="true"></span></button>
-        </div>
-        <span class="column-order-preview-kind">ボード列</span>
-      </div>
+    <li class="column-visibility-item${visible ? '' : ' is-column-hidden'}" data-id="${escapeHtml(c.id)}">
+      <span class="column-visibility-label">${escapeHtml(c.label || c.id)}</span>
+      <button type="button" class="column-visibility-btn${visible ? ' is-visible' : ' is-hidden'}" data-visibility-toggle title="${escapeHtml(visibilityLabel)}" aria-label="${escapeHtml(visibilityLabel)}" aria-pressed="${visible}"${workspaceSelected ? '' : ' disabled'}><span class="material-icon icon-visibility" aria-hidden="true"></span></button>
     </li>`;
   }).join('');
   columnVisibilityListEl.querySelectorAll('.column-visibility-btn').forEach(btn => btn.addEventListener('click', () => {
-    toggleStatusColumnVisibility(settingsWorkspace, btn.closest('.column-order-item').dataset.id);
+    toggleStatusColumnVisibility(settingsWorkspace, btn.closest('.column-visibility-item').dataset.id);
   }));
 }
 
