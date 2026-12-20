@@ -42,26 +42,30 @@ function tooLarge() {
   return err;
 }
 
-/** リクエスト本文をBufferで読む。上限を超えたら、残りは捨てつつtoo_largeで失敗する。 */
+// 上限を超える本文を、読み捨ててでも受け切る量。これを超える異常な送信だけは接続を切る
+const MAX_DRAIN_BYTES = 256 * 1024 * 1024;
+
+/**
+ * リクエスト本文をBufferで読む。上限を超えたら、残りは読み捨てて最後まで受けてからtoo_largeで失敗する。
+ * (受け切る前に応答して接続を閉じると、送信中のクライアントが接続リセットで例外になり、413を読めないため)
+ */
 function readRawBody(req, maxBytes) {
   return new Promise((resolve, reject) => {
-    const declared = Number(req.headers['content-length']);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      req.resume();
-      reject(tooLarge());
-      return;
-    }
     const chunks = [];
     let total = 0;
     let exceeded = false;
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > maxBytes) exceeded = true; // 先に分かる場合は、溜めずに読み捨てるだけ
     req.on('data', chunk => {
-      if (exceeded) return;
       total += chunk.length;
+      if (total > MAX_DRAIN_BYTES) { req.destroy(); return; }
+      if (exceeded) return;
       if (total > maxBytes) { exceeded = true; chunks.length = 0; return; }
       chunks.push(chunk);
     });
     req.on('end', () => (exceeded ? reject(tooLarge()) : resolve(Buffer.concat(chunks))));
     req.on('error', reject);
+    req.on('close', () => { if (!req.complete) reject(invalidRequest('request closed before the body was read')); });
   });
 }
 
@@ -98,8 +102,8 @@ function createAttachmentsApi({ getDb, attachmentsDir, readRequestBody, onChange
         sendError(res, e);
       }
     }).catch(e => {
-      // 本文を読み切れなかった(上限超過・通信エラー)。接続は使い回さず閉じる。
-      sendError(res, e.code ? e : invalidRequest('failed to read request body'), { Connection: 'close' });
+      // 本文を読み切れなかった(上限超過・通信エラー)。上限超過は受け切った後なので、接続はそのまま使える
+      sendError(res, e.code ? e : invalidRequest('failed to read request body'));
     });
   }
 

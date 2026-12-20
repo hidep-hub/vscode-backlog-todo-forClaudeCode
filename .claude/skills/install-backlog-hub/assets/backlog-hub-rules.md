@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.41.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.42.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -101,7 +101,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
   - ワークスペース移動: `POST /api/move-task {taskId, targetFile}`
   - GitHub連携: `POST /api/github-create-issue {taskId}` / `POST /api/github-link-issue {taskId, issueNumber, allowShared?}`（**【BM-158, API 2.30.0】** 同じIssueを複数タスクで共有できる。他タスクに紐づき済みのIssueは409 `already_linked`（`linkedTaskIds`付き）で止まり、`allowShared:true`を付けて再送した時だけ紐づく。成功時のレスポンスに`sharedWith`が付く。詳細は後述「1つの外部issueを複数タスクで共有する」）/ `GET /api/github-preview-issues?prefix=XX` / `POST /api/github-fetch-issues {prefix, issueNumbers?}`
   - **DB・環境ファイルのバックアップ（BT-372）**: 1回のバックアップ = `<backlogDir>/backups/backlog-YYYYMMDD-HHmmss/` の1フォルダ（DB・環境ファイル・manifest.jsonをまとめる）。日次7件＋週次4件のローテーションで古いものから自動削除される
-    - 一覧: `GET /api/backups` — `{ backupsDir, backups: [{file, createdAt, sizeBytes, integrity, counts, files, skipped}] }`
+    - 一覧: `GET /api/backups` — `{ backupsDir, backups: [{file, createdAt, sizeBytes, integrity, counts, files, attachments, skipped}] }`。**【BT-514, API 2.42.0】`attachments:{count, sizeBytes}`は、バックアップに含まれる画像添付（`files/attachments/`配下）の枚数と合計サイズ**（`POST /api/backup`の結果にも付く）。`files`は画像を含む環境ファイル全体の件数のまま。BT-513より前のバックアップは0枚、manifestが読めないものは`null`。画面の一覧は「環境ファイル」から画像を除いた件数を出し、別列「画像」に枚数を出す（マウスオーバーで合計サイズ。画像は世代ごとに全部コピーされるため容量の目安にする）
     - 進捗取得: `GET /api/backup-status` — `{ running, percent, phase, startedAt }`（`phase`は`db`/`files`/`verify`/`rotate`/`done`の順。実行中はポーリング用）
     - 実行: `POST /api/backup {actor?}` — 実行中の二重起動、同秒内の名前衝突はいずれも409（`error: "backup_in_progress"` / `"backup_exists"`）
     - 削除: `POST /api/delete-backup {file, actor?}` — 不正な名前は400、存在しないものは404、**最新の1件は保護され409**（`latest_protected`）で削除できない
@@ -126,11 +126,13 @@ AGENTS.md.sample（Git管理の唯一の正本）
     - **AIがコメントを残す場合の作法**: 作業の節目（方針に合意した、調査で原因が分かった、レビュー待ち、など報告に値する状況）で、1〜2文の短い状況を`add-task-comment`で残す。**説明欄（`description`）の代わりにはしない**（説明欄は対象範囲・合意した方針・作業結果を残す恒久的な記録で、コメントは時系列の状況メモ）
   - **タスクの画像添付（BT-513、API 2.41.0）**: タスクにスクショなどの画像を貼っておく仕組み。`task_attachments`テーブル（既存テーブルは拡張しない）にメタ情報を持ち、**実体は`<backlogDir>/attachments/<タスクの内部ID>/<uuid>.<拡張子>`に置く**（`backlogDir`はリポジトリの外のためgit追跡の対象外。初回アップロード時に自動作成される。フォルダ名とURLは表示IDではなく内部IDなので、`move-task`でワークスペースを移しても壊れない）。**バックアップ（`/api/backup`）の対象に`attachments/`を含む**（`files/attachments/`に入る）
     - アップロード: `POST /api/upload-task-image?taskId=XX-001&filename=shot.png&actor=claude-code` — **本文は画像のバイナリをそのまま送る**（JSONでもbase64でもない。`Content-Type`は見ない）。→ `{ok, taskId, attachment:{id,name,mime,sizeBytes,url,createdAt,createdBy}, attachmentCount}`。`filename`はURLエンコードして渡す（日本語可。パス区切りより前は捨てる）
-    - **制限**: 1枚10MBまで（超過は413 `too_large`。`Content-Length`で先に弾き、本文は読み捨てる）。形式は**png/jpeg/gif/webpだけ**で、拡張子やヘッダではなく**先頭バイトで判定**する（それ以外は415 `unsupported_type`。**SVGはスクリプトを含められるため不可**）。空は400 `invalid_body`、`taskId`が無ければ400 `invalid_request`、存在しない（論理削除済み含む）タスクは404 `not_found`。バックアップ中は全POST共通の409
+    - **制限**: 1枚10MBまで（超過は413 `too_large`。本文は最後まで読み捨ててから応答する。受け切る前に閉じると、送信中のクライアントが接続リセットで413を読めないため）。形式は**png/jpeg/gif/webpだけ**で、拡張子やヘッダではなく**先頭バイトで判定**する（それ以外は415 `unsupported_type`。**SVGはスクリプトを含められるため不可**）。空は400 `invalid_body`、`taskId`が無ければ400 `invalid_request`、存在しない（論理削除済み含む）タスクは404 `not_found`。バックアップ中は全POST共通の409
     - 一覧: `GET /api/task-attachments?taskId=XX-001` → `{taskId, attachments:[{id,name,mime,sizeBytes,url,createdAt,createdBy}]}`（貼った順）。削除: `POST /api/delete-task-attachment {attachmentId}` → `{ok, taskId, attachmentCount}`（DBの行とファイルを消す。存在しないIDは404 `attachment_not_found`、整数以外は400）
     - 配信: `GET /api/task-image/<内部ID>/<保存名>`（`url`の値そのもの）。**DBに登録された添付だけ**を返し、未登録のファイルや`..`を含む名前は404（パストラバーサル対策）。`X-Content-Type-Options: nosniff`と長めのキャッシュ（保存名はUUIDで不変）を付ける
     - **サイレント**: 追加・削除は履歴（`task_events`、`/api/activity`）に記録せず、`tasks.updated_at`/`updated_by`も更新しない（コメントと同じ方針）。`actor`だけ添付自身の`createdBy`に残る
     - 取得: `GET /api/board`・`GET /api/task/:id`のitem（子にも）に`attachmentCount`が付く。**一覧（URL等）は`GET /api/task/:id`の`attachments`だけ**で、boardには載せない（配信の肥大化を避けるため）。EPICの`attachmentCount`は自身の分のみ
+    - **画面（BT-514）**: 説明欄でCtrl+Vまたはドロップすると、アップロードと同時に説明欄のカーソル位置へ`![名前](/api/task-image/…)`が入り、プレビューや詳細表示でインライン画像になる（クリックで拡大）。詳細モーダルと編集フォームの**説明欄の上（スクロールしない固定部）に、そのタスクの添付全件のサムネイルの帯**が出て、「画像を追加」・ドロップ・拡大・×での削除ができる。**画像は貼った時点で保存される**（説明欄の「保存」を待たない。キャンセルしても添付は残り、帯にだけ出る）。削除した画像への参照は「（削除済みの画像）」と表示する。登録フォームはタスクがまだ無いため仮保持し、追加の直後にアップロードして参照を差し替える。説明欄のMarkdownでは**添付のURL（`/api/task-image/`）の画像だけ**を描画し、外部URLの画像は従来どおり描画しない（BT-462）。カード（タイル表示）には枚数つきの目印が出る
+    - **AIが画像を読む場合**は、「タスクID指定時の事前調査・方針合意フロー」の手順2の「画像の確認」に従う（添付があるタスクは、画像を読んでから方針を提示する）
     - **AIが添付する場合の作法**: ユーザーが指定した、または作業で得た画像だけを添付し、`actor`に自身の識別子を渡す。画像を説明欄に差し込みたい時は、アップロード後に返る`url`を`![名前](url)`として`append-task-description`で追記する
   - **外部ITS連携（BM-071、API 2.6.0）**: GitHub以外の外部チケット（Redmine/GitLab）とタスクの紐づけ。`GET /api/board`・`GET /api/task/:id`のitem（子にも）に`externalLinks: [{source, key, url, projectRef}]`が付く。**GitHub分は従来どおり`githubIssueNumber`/`githubIssueUrl`で、`externalLinks`には含まれない**。1タスクにつきsourceごとに1件まで
     - 設定API: `GET /api/its-settings?prefix=XX`（`prefix`は`projects[].prefix`）/ `POST /api/its-settings {prefix, source, projectUrl?, token?}` / `GET /api/its-host-status?source=&url=`。**トークンは秘密情報のため、AIは扱わない（設定の入力・参照・ログ出力をしない）。設定はユーザーがUIで行う**
@@ -206,6 +208,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
 ## タスクID指定時の事前調査・方針合意フロー（最初の応答で）
 1. `GET /api/task/:id`（BT-222）でタスクの説明欄を読む — `/api/board`の全件走査はしない。この時点では状態変更・実行中フラグON・ファイル変更をしない
 2. 説明欄に引き継ぎファイルパスがあれば読み込み、内容を「バグ」「新規要望」「調査・資料・その他」に分類する
+   - **画像の確認（BT-514）**: 説明欄に`![…](/api/task-image/<内部ID>/<ファイル名>)`がある、または`GET /api/task/:id`の`attachmentCount`が1以上（`attachments`にURLの一覧が入る）なら、**分類の前に画像を読む**。画像は再現手順・期待する見た目・指示の代わりになっていることが多く、読まずに方針を決めない。読み方は2通りで、①同じ端末なら`<backlogDir>/attachments/<内部ID>/<ファイル名>`（URLの`/api/task-image/`より後ろがそのままパスになる。`backlogDir`は`config.json`、通常`~/.backlog`）を画像として読む。②ファイルが見えない環境では`GET http://localhost:<port>/api/task-image/<内部ID>/<ファイル名>`をローカルの一時ファイルに保存して読む。読んだ内容は調査結果に反映し、画像だけでは意図が読み取れない時や、判読できない時（アニメーションGIFなど）は、推測せずユーザーに確認する。**画像には個人情報や認証情報が写っていることがある**ため、内容を説明欄・コメント・外部サービス（GitHub Issue等）へ転記せず、必要な要点の要約にとどめる
 3. 分類に応じて、再現確認・既存実装の確認・影響範囲の把握など、方針を決めるために必要最小限の**読み取り専用の調査**だけを行う。コード編集、設定変更、書き込みAPI、状態変更は行わない
 4. ユーザーへ、調査結果（根拠・影響範囲）、対応方針（選択肢があれば推奨案と理由）、対象外、検証方法を提示し、明示的な承認を待つ
 5. ユーザーが「進めよう」等で承認した後に、合意した方針を説明欄へ記録し、状態を`do`へ変更（`update-status {taskId, newStatus:"do", actor:"<自分のAI識別子>"}`）し、実行中フラグON（`toggle-running {taskId, value:true, actor:"<自分のAI識別子>"}`）にしてから実装・変更を始める

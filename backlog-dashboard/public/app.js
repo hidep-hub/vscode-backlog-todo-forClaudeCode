@@ -4410,13 +4410,15 @@ function renderBoard(data) {
       // All Projects選択中でもカード側のバッジは重複するので出さない。
       const projectTag = (showField('project') && !currentFilter && laneKey === null) ? `<span class="card-tag project">${escapeHtml(item.project)}</span>` : '';
       const artifactIndicator = (item.artifacts && item.artifacts.length > 0) ? '<span class="card-tag artifact-indicator" title="成果物あり"><span class="material-icon icon-attach-file"></span></span>' : '';
+      // BT-514: 画像を添付したタスクの目印(件数つき)
+      const attachmentIndicator = item.attachmentCount > 0 ? `<span class="card-tag attachment-indicator" title="画像 ${item.attachmentCount}枚"><span class="material-icon icon-image"></span>${item.attachmentCount}</span>` : '';
       const githubBadge = item.githubIssueNumber ? renderGithubIssueBadge(item.githubIssueNumber, item.githubIssueUrl) : '';
       const redmineBadge = renderRedmineIssueBadge(item.externalLinks); // BM-073
       const gitlabBadge = renderGitlabIssueBadge(item.externalLinks); // BM-074
       const dueBadge = item.dueDate ? renderDueDateBadge(item.dueDate, item.statusCode) : '';
       // BT-395: タグは小さなチップで表示(完了カラムのコンパクトカードでは出さない)
       const tagsHtml = isCompact ? '' : tagLogic.buildCardTagsHtml(item.tags, item.childTags);
-      const metaParts = [projectTag, category, artifactIndicator, githubBadge, redmineBadge, gitlabBadge, dueBadge, completedDate, tagsHtml].filter(Boolean);
+      const metaParts = [projectTag, category, artifactIndicator, attachmentIndicator, githubBadge, redmineBadge, gitlabBadge, dueBadge, completedDate, tagsHtml].filter(Boolean);
       // BM-162: 完了列(compact)以外は、EPICの進捗バッジを右下の操作列(.card-corner)へ移す。compactは従来どおりメタ行の末尾
       const hasCorner = !isCompact && !!item.id && item.id !== '-';
       if (badge && !hasCorner) metaParts.push(badge);
@@ -5096,9 +5098,10 @@ function buildDetailTagsHtml(item) {
 //   右: metaHtml(カテゴリ/タグ/情報)を固定し、sideScrollHtml(コメント・成果物)をスクロール
 // 左右のスクロールは別々なので、説明を読みながらコメントや成果物を見られる。
 // .modal-bodyは編集フォームも入る箱のため、その直下に1枚の .detail-split だけを置く。
-function buildDetailSplitHtml({ headerHtml, metaHtml, descHtml, sideScrollHtml, footerHtml = '' }) {
+// BT-514: attachmentsHtml(添付画像の帯)は、説明のスクロールに巻き込まれないよう左の固定部(ヘッダーの下)に置く
+function buildDetailSplitHtml({ headerHtml, metaHtml, descHtml, sideScrollHtml, footerHtml = '', attachmentsHtml = '' }) {
   return `<div class="detail-split">`
-    + `<div class="detail-split-left"><div class="detail-split-fixed">${headerHtml}</div><div class="detail-split-scroll">${descHtml}${footerHtml}</div></div>`
+    + `<div class="detail-split-left"><div class="detail-split-fixed">${headerHtml}${attachmentsHtml}</div><div class="detail-split-scroll">${descHtml}${footerHtml}</div></div>`
     + `<div class="detail-split-right"><div class="detail-split-fixed">${metaHtml}</div><div class="detail-split-scroll">${sideScrollHtml}</div></div>`
     + `</div>`;
 }
@@ -6018,7 +6021,14 @@ function getDescriptionMarked() {
     breaks: true,
     renderer: {
       html(token) { return escapeHtml(token.text); },
-      image(token) { return escapeHtml(token.text || ''); },
+      // BT-514: 添付した画像(サーバー配信の/api/task-image/…)と、登録フォームの仮画像(blob:)だけ画像として描画する。
+      // 外部URLの画像は従来どおり文字にする。表示は大きさをCSSで抑え、クリックで拡大する(attachments.js)
+      image(token) {
+        if (typeof attachmentLogic !== 'undefined' && attachmentLogic.isRenderableImageUrl(token.href)) {
+          return `<img class="desc-image" src="${escapeHtml(token.href)}" alt="${escapeHtml(token.text || '')}" loading="lazy">`;
+        }
+        return escapeHtml(token.text || '');
+      },
       // BM-145: ```mermaid ブロックは図の置き場にする(描画は description-mermaid.js)。他の言語は標準の描画のまま(falseで委譲)
       code(token) {
         const lang = (token.lang || '').trim().split(/\s+/)[0].toLowerCase();
@@ -8171,9 +8181,11 @@ function openChildModal(item, parentEpic = null) {
     metaHtml,
     descHtml: desc,
     sideScrollHtml: commentHtml + artifactsHtml,
+    attachmentsHtml: buildTaskAttachmentStripHtml(item), // BT-514
   });
   restoreCommentDraft(body, prevCommentDraft);
   hydrateCommentSections(body, item);
+  hydrateAttachmentStrips(body, item); // BT-514
 
   // BM-078: スクロール位置の復元（BM-137: 左右2領域）
   restoreDetailScroll(body, prevScrollTops);
@@ -8342,6 +8354,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
     <div class="detail-header">
       <span class="detail-id">${escapeHtml(item.id || '-')}</span>
     </div>
+    ${isArchivedSingle ? '' : buildTaskAttachmentStripHtml(item)}
     <div class="edit-task-scroll">
       <div class="detail-layout edit-task-layout">
         <div class="detail-main">
@@ -8409,6 +8422,8 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
   const titleInput = body.querySelector('#edit-task-title');
   const descInput = body.querySelector('#edit-task-description');
   wireDescriptionPreview(descInput, { split: true }); // BT-462, BT-496(分割表示あり)
+  wireDescriptionImages(descInput, () => item.id); // BT-514: 画像の貼り付け・ドロップ
+  hydrateAttachmentStrips(body, item);
   const projectInput = body.querySelector('#edit-task-project');
   const statusInput = body.querySelector('#edit-task-status');
   const categoryInput = body.querySelector('#edit-task-category');
@@ -9366,9 +9381,11 @@ function renderModalContent(item) {
     descHtml: desc,
     sideScrollHtml: commentHtml + artifactsHtml,
     footerHtml: miniBoard,
+    attachmentsHtml: buildTaskAttachmentStripHtml(item), // BT-514
   });
   restoreCommentDraft(body, prevCommentDraft);
   hydrateCommentSections(body, item);
+  hydrateAttachmentStrips(body, item); // BT-514
 
   // BM-078: スクロール位置の復元（BM-137: 左右2領域）
   restoreDetailScroll(body, prevScrollTops);
@@ -9593,6 +9610,9 @@ function buildMiniBoard(epic) {
       }
       if (child.assignee) {
         mParts.push(`<span class="card-tag">${escapeHtml(child.assignee)}</span>`);
+      }
+      if (child.attachmentCount > 0) {
+        mParts.push(`<span class="card-tag attachment-indicator" title="画像 ${child.attachmentCount}枚"><span class="material-icon icon-image"></span>${child.attachmentCount}</span>`); // BT-514
       }
       if (child.artifacts && child.artifacts.length > 0) {
         mParts.push('<span class="card-tag artifact-indicator" title="成果物あり"><span class="material-icon icon-attach-file"></span></span>');
@@ -10193,6 +10213,7 @@ function enterTaskQuickTipEditMode(tip, item) {
   const titleInput = tip.querySelector('#quick-tip-edit-title');
   const descInput = tip.querySelector('#quick-tip-edit-description');
   wireDescriptionPreview(descInput); // BT-462
+  wireDescriptionImages(descInput, () => item.id); // BT-514
   const errorEl = tip.querySelector('#quick-tip-edit-error');
   const saveBtn = tip.querySelector('#quick-tip-edit-save');
   const cancelBtn = tip.querySelector('#quick-tip-edit-cancel');
@@ -11301,6 +11322,9 @@ function openAddTaskForm(defaultStatus, defaultProject, parentId, defaults) {
   addDescInput.value = (defaults && defaults.description) || '';
   wireDescriptionPreview(addDescInput, { split: true }); // BT-462, BT-496(分割表示あり): フォームは使い回すため初回だけ被せ、開くたびに記憶したモードへ戻す
   if (addDescInput.resetDescriptionPreview) addDescInput.resetDescriptionPreview();
+  // BT-514: 登録フォームはタスクがまだ無いため、貼った画像は仮保持し、追加後にアップロードする。開くたびに前回の仮画像は捨てる
+  clearPendingImages(addDescInput);
+  wireDescriptionImages(addDescInput, () => null);
   form.querySelector('#add-task-assignee').value = '';
   form.querySelector('#add-task-start-date').value = '';
   form.querySelector('#add-task-due-date').value = '';
@@ -11379,11 +11403,11 @@ async function submitAddTask() {
       body: JSON.stringify(body),
     });
     if (resp.ok) {
+      const created = await resp.json().catch(() => ({}));
       // BT-395: 選択したタグは、採番されたタスクIDが分かってから付与する(付与に失敗してもタスク自体は作成済み)
       const tagIds = getAddFormTagIds();
       if (tagIds.length > 0) {
         try {
-          const created = await resp.json();
           await fetch('/api/update-task-tags', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -11393,6 +11417,9 @@ async function submitAddTask() {
           console.error('[add-task] Tagging failed:', e);
         }
       }
+      // BT-514: 説明欄に貼った仮画像は、採番されたタスクIDが分かってからアップロードして参照を差し替える
+      // (閉じる前に済ませる。フォームを開き直すと仮画像を捨てるため)
+      if (created.id) await finalizePendingImages(form.querySelector('#add-task-description'), created.id, description);
       closeAddForm();
     } else {
       const err = await resp.json();

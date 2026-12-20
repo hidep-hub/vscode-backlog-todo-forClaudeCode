@@ -8,7 +8,7 @@ const { test } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
 
 const { createSchema } = require('../db/schema');
-const { createBackupManager, selectRotation, backupNameFromDate, isBackupName } = require('../db/backup');
+const { createBackupManager, selectRotation, backupNameFromDate, isBackupName, summarizeAttachments } = require('../db/backup');
 
 function makeFixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-test-'));
@@ -152,4 +152,49 @@ test('run: 失敗時は不完全なフォルダを残さずログにok:falseを�
   assert.equal(mgr.isRunning(), false);
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('summarizeAttachments: files/attachments/配下だけを枚数とサイズで数える(BT-514)', () => {
+  assert.deepEqual(summarizeAttachments([
+    { path: 'files/attachments/12/a.png', sizeBytes: 100 },
+    { path: 'files/attachments/12/b.jpg', sizeBytes: 50 },
+    { path: 'files/docs/attachments/c.png', sizeBytes: 999 }, // 名前が似ているだけのdocsは数えない
+    { path: 'files/backlog-dashboard/config.json', sizeBytes: 7 },
+  ]), { count: 2, sizeBytes: 150 });
+  assert.deepEqual(summarizeAttachments([]), { count: 0, sizeBytes: 0 });
+  assert.deepEqual(summarizeAttachments(undefined), { count: 0, sizeBytes: 0 });
+});
+
+test('run/list: 画像添付の枚数を返し、filesは画像を含む総数のまま。添付なし・古いmanifestは0枚(BT-514)', async () => {
+  const { root, backlogDir, db, sources } = makeFixture();
+  const attachmentsDir = path.join(root, 'attachments');
+  fs.mkdirSync(path.join(attachmentsDir, '12'), { recursive: true });
+  fs.writeFileSync(path.join(attachmentsDir, '12', 'a.png'), Buffer.alloc(10, 1));
+  fs.writeFileSync(path.join(attachmentsDir, '12', 'b.png'), Buffer.alloc(20, 2));
+  const withImages = [...sources, { rel: 'attachments', abs: attachmentsDir }];
+  const mgr = createBackupManager({
+    getDb: () => db, backlogDir, sources: withImages, apiVersion: () => 'test',
+    clock: () => new Date(2026, 9, 8, 15, 30, 12),
+  });
+  const result = await mgr.run({ actor: 'tester' });
+  assert.deepEqual(result.attachments, { count: 2, sizeBytes: 30 });
+  assert.equal(result.files, 4, 'config.json + docs/design/a.md + 画像2枚(画像も含む総数)');
+  assert.deepEqual(mgr.list()[0].attachments, { count: 2, sizeBytes: 30 });
+
+  // 画像のsourceが無い(まだ添付が無い)バックアップは0枚
+  const mgr2 = createBackupManager({
+    getDb: () => db, backlogDir, sources, apiVersion: () => 'test',
+    clock: () => new Date(2026, 9, 9, 15, 30, 12),
+  });
+  const none = await mgr2.run({ actor: 'tester' });
+  assert.deepEqual(none.attachments, { count: 0, sizeBytes: 0 });
+
+  // BT-513より前のmanifest(attachments情報なし)も0枚として読める。manifestが無い場合はnull
+  const oldDir = path.join(mgr.backupsDir, 'backlog-20261001-000000');
+  fs.mkdirSync(oldDir, { recursive: true });
+  fs.writeFileSync(path.join(oldDir, 'manifest.json'), JSON.stringify({ createdAt: 'x', integrity: 'ok', counts: {}, files: [{ path: 'files/docs/a.md', sizeBytes: 1 }], skipped: [] }));
+  fs.mkdirSync(path.join(mgr.backupsDir, 'backlog-20260901-000000'), { recursive: true });
+  const listed = Object.fromEntries(mgr.list().map(b => [b.file, b.attachments]));
+  assert.deepEqual(listed['backlog-20261001-000000'], { count: 0, sizeBytes: 0 });
+  assert.equal(listed['backlog-20260901-000000'], null);
 });

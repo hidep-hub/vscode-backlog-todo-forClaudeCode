@@ -69,3 +69,14 @@ test('モーダルはバックアップ区画(一覧→注意書き)の下にCSV
   assert.match(css, /\.backup-export-title\s*\{[^}]*font-size:\s*1rem/);
   assert.match(css, /\.backup-modal-body\s*\{[^}]*height:\s*204px/, '一覧は4行分の固定高さ');
 });
+
+test('一覧に「画像」列を出し、環境ファイルの件数からは画像を除く (BT-514)', () => {
+  assert.match(backupJs, /<th class="backup-col-num">環境ファイル<\/th><th class="backup-col-num">画像<\/th>/);
+  assert.match(backupJs, /function backupEnvFileCount\(item\)[\s\S]*?item\.files - \(\(item\.attachments && item\.attachments\.count\) \|\| 0\)/);
+  assert.match(backupJs, /\$\{backupEnvFileCount\(item\)\}/);
+  assert.match(backupJs, /\$\{item\.attachments \? item\.attachments\.count : '-'\}/, '古い/壊れたmanifestは「-」');
+  // 容量の目安(世代ごとに全部コピーされる)をマウスオーバーで出す
+  assert.match(backupJs, /function backupAttachmentsTitle\(item\)[\s\S]*?backupFormatBytes\(item\.attachments\.sizeBytes\)/);
+  // 実行直後のメッセージも、環境ファイルと画像を分けて出す
+  assert.match(backupJs, /環境ファイル \$\{result\.files - \(\(result\.attachments && result\.attachments\.count\) \|\| 0\)\} 件・画像 \$\{\(result\.attachments && result\.attachments\.count\) \|\| 0\} 枚/);
+});

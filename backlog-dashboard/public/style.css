@@ -10490,3 +10490,132 @@ body.is-home #board-lane-mode-btn {
     display: none;
   }
 }
+
+/* --- 画像添付 (BT-514) --- */
+.material-icon.icon-image { -webkit-mask-image: url('icons/image.svg'); mask-image: url('icons/image.svg'); }
+
+/* カード上の目印(画像あり。件数つき) */
+.attachment-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.65rem;
+  opacity: 0.7;
+  padding: 1px 3px;
+}
+.attachment-indicator .material-icon { width: 12px; height: 12px; }
+
+/* 詳細モーダル・編集フォームの、説明欄の上に固定する添付画像の帯(説明のスクロールに巻き込まれない) */
+.attachment-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 8px;
+  padding: 4px 2px 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
+  border-radius: 6px;
+}
+.attachment-strip.attachment-drop-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+  background: rgba(124, 143, 255, 0.08);
+}
+.attachment-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  height: 48px;
+}
+.attachment-thumb img {
+  display: block;
+  height: 48px;
+  max-width: 96px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  cursor: zoom-in;
+}
+.attachment-thumb img:hover { border-color: var(--accent); }
+.attachment-delete-btn {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--btn-danger-fg);
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.attachment-thumb:hover .attachment-delete-btn,
+.attachment-delete-btn:focus-visible { opacity: 1; }
+.attachment-add-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.attachment-add-btn:hover { color: var(--accent); border-color: var(--accent); }
+.attachment-add-btn .material-icon { width: 16px; height: 16px; }
+.attachment-loading { color: var(--text-muted); font-size: 0.78rem; }
+
+/* 説明欄(Markdown)の中の添付画像。大きさは抑え、クリックで拡大する */
+.description-md img.desc-image,
+.desc-preview-pane img.desc-image {
+  display: block;
+  max-width: min(100%, 360px);
+  max-height: 220px;
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+.desc-image-missing { color: var(--text-muted); font-style: italic; }
+
+/* 説明欄(textarea)への画像のドロップ中・アップロード中 */
+textarea.image-drop-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+textarea.image-uploading { cursor: progress; opacity: 0.7; }
+
+/* 拡大表示 */
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 2100; /* 確認ダイアログ(1260)・ピッカー(1300)より前、バックアップ進捗(2500)より後ろ */
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.82);
+  cursor: zoom-out;
+}
+.image-lightbox.image-lightbox-visible { display: flex; }
+.image-lightbox img {
+  max-width: 100%;
+  max-height: calc(100% - 32px);
+  object-fit: contain;
+  border-radius: 4px;
+  background: var(--surface);
+}
+.image-lightbox-caption { color: #fff; font-size: 0.8rem; opacity: 0.85; }

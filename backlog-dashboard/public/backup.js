@@ -20,6 +20,18 @@ let backupProgressEl = null;
 let backupRunning = false;
 let backupPollTimer = null;
 
+// 一覧の「環境ファイル」は、画像添付(BT-514で別列にした)を除いた件数。APIのfilesは画像を含む総数のまま
+function backupEnvFileCount(item) {
+  if (item.files == null) return '-';
+  return item.files - ((item.attachments && item.attachments.count) || 0);
+}
+
+// 画像の列にマウスを載せた時の合計サイズ(容量の目安。世代ごとに全部コピーされるため)
+function backupAttachmentsTitle(item) {
+  if (!item.attachments || item.attachments.count === 0) return '';
+  return ` title="画像 ${item.attachments.count} 枚 / 合計 ${backupFormatBytes(item.attachments.sizeBytes)}"`;
+}
+
 function backupFormatBytes(bytes) {
   if (!Number.isFinite(bytes)) return '-';
   if (bytes < 1024) return `${bytes} B`;
@@ -99,7 +111,7 @@ function finishBackupProgress(result) {
   if (result && result.ok) {
     updateBackupProgress({ percent: 100, phase: 'done' });
     const counts = result.counts || {};
-    resultEl.textContent = `完了: ${result.file}（${backupFormatBytes(result.sizeBytes)} / タスク ${counts.tasks} 件・履歴 ${counts.taskEvents} 件・環境ファイル ${result.files} 件 / ${result.durationMs}ms）`;
+    resultEl.textContent = `完了: ${result.file}（${backupFormatBytes(result.sizeBytes)} / タスク ${counts.tasks} 件・履歴 ${counts.taskEvents} 件・環境ファイル ${result.files - ((result.attachments && result.attachments.count) || 0)} 件・画像 ${(result.attachments && result.attachments.count) || 0} 枚 / ${result.durationMs}ms）`;
   } else {
     el.classList.add('backup-failed');
     el.querySelector('#backup-progress-phase').textContent = 'バックアップに失敗しました';
@@ -264,14 +276,15 @@ function renderBackups(items) {
       <td class="backup-col-num">${backupFormatBytes(item.sizeBytes)}</td>
       <td class="backup-col-num">${counts.tasks ?? '-'}</td>
       <td class="backup-col-num">${counts.taskEvents ?? '-'}</td>
-      <td class="backup-col-num"${skipped}>${item.files ?? '-'}${item.skipped && item.skipped.length ? ' *' : ''}</td>
+      <td class="backup-col-num"${skipped}>${backupEnvFileCount(item)}${item.skipped && item.skipped.length ? ' *' : ''}</td>
+      <td class="backup-col-num"${backupAttachmentsTitle(item)}>${item.attachments ? item.attachments.count : '-'}</td>
       <td class="backup-col-center">${integrity}</td>
       <td class="backup-col-center"><button type="button" class="backup-delete-btn" data-file="${escapeHtml(item.file)}"
         ${isLatest ? 'disabled title="最新のバックアップは削除できません"' : 'title="このバックアップを削除する"'}>削除</button></td>
     </tr>`;
   }).join('');
   body.innerHTML = `<table class="backup-table">
-    <thead><tr><th>日時</th><th class="backup-col-num">サイズ</th><th class="backup-col-num">タスク</th><th class="backup-col-num">履歴</th><th class="backup-col-num">環境ファイル</th><th class="backup-col-center">検証</th><th></th></tr></thead>
+    <thead><tr><th>日時</th><th class="backup-col-num">サイズ</th><th class="backup-col-num">タスク</th><th class="backup-col-num">履歴</th><th class="backup-col-num">環境ファイル</th><th class="backup-col-num">画像</th><th class="backup-col-center">検証</th><th></th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 
