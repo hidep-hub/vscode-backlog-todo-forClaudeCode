@@ -46,7 +46,7 @@ test('both detail modals and the edit form show the attachment strip above the d
 test('description textareas accept pasted/dropped images: edit form, quick tip edit and add form (pending mode)', () => {
   assert.match(app, /wireDescriptionImages\(descInput, \(\) => item\.id\); \/\/ BT-514: 画像の貼り付け・ドロップ/);
   assert.match(app, /wireDescriptionImages\(descInput, \(\) => item\.id\); \/\/ BT-514\n/);
-  assert.match(app, /clearPendingImages\(addDescInput\);\n\s+wireDescriptionImages\(addDescInput, \(\) => null\);/, '登録フォームはタスクIDが無い=仮保持モード。開くたびに前回の仮画像を捨てる');
+  assert.match(app, /wireDescriptionImages\(addDescInput, \(\) => null, \{ strip: form\.querySelector\('\.attachment-strip\[data-pending\]'\) \}\);\n\s+clearPendingImages\(addDescInput\);/, '登録フォームはタスクIDが無い=仮保持モード。帯と結び付けてから、開くたびに前回の仮画像を捨てる');
 });
 
 test('add form uploads pending images only after the task exists, before closing the form', () => {
@@ -103,4 +103,29 @@ test('style.css defines the strip, inline image limits, lightbox above dialogs, 
   assert.ok(z > 1300 && z < backupZ, `lightbox z-index(${z})`);
   // 帯は説明の上で縮まない(説明が長くても潰れない)
   assert.match(css, /\.attachment-strip \{[^}]*flex-shrink:\s*0/);
+});
+
+test('BT-517: add form shows the same attachment strip above its description, in pending mode', () => {
+  assert.match(app, /<label>説明（任意）<\/label>\n\s+\$\{attachmentLogic\.buildPendingStripHtml\(\)\}\n\s+<textarea id="add-task-description"/);
+  // 帯の操作は、仮保持の帯(data-pending)なら説明欄(textarea)側の処理へ回す: ×・追加ボタン・ドロップ・文書全体の貼り付け
+  assert.match(attachments, /strip\.dataset\.pending\) removePendingImage\(strip\._pendingTextarea,/);
+  assert.match(attachments, /openAttachmentFilePicker\(strip\.dataset\.pending \? \{ textarea: strip\._pendingTextarea \} : \{ taskId: strip\.dataset\.taskId \}\)/);
+  assert.equal((attachments.match(/if \(strip\.dataset\.pending\) handleTextareaImageFiles\(strip\._pendingTextarea,/g) || []).length, 2, 'ドロップと文書全体の貼り付け');
+  // ファイル選択で足した画像も、貼り付けと同じ経路(カーソル位置に挿入)に入る
+  assert.match(attachments, /if \(targetToUse\.textarea\) await handleTextareaImageFiles\(targetToUse\.textarea, files, \(\) => null\);/);
+});
+
+test('BT-517: every pending image in the strip is uploaded after the task is added, even if its reference was removed from the text', () => {
+  const start = attachments.indexOf('async function finalizePendingImages(');
+  const src = attachments.slice(start, attachments.indexOf('\n}\n', start));
+  assert.ok(!/sentDescription\.includes\(/.test(src), '参照の有無で添付を絞らない(帯が添付全件)');
+  assert.match(src, /for \(const \[blobUrl, \{ file, name \}\] of pending\)/);
+});
+
+test('BT-517: removing a pending image also removes its reference from the text and revokes the blob URL', () => {
+  const start = attachments.indexOf('function removePendingImage(');
+  const src = attachments.slice(start, attachments.indexOf('\n}\n', start));
+  assert.match(src, /URL\.revokeObjectURL\(url\)/);
+  assert.match(src, /attachmentLogic\.removeImageReference\(textarea\.value, url\)/);
+  assert.match(src, /dispatchEvent\(new Event\('input'/);
 });

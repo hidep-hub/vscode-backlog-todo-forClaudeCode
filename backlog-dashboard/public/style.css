@@ -4940,6 +4940,16 @@ body {
   resize: vertical;
 }
 
+/* BT-517: 登録フォームは説明欄の上に添付の帯(仮画像)が入るため、その高さも引く。
+   帯の高さが画像の有無で揺れて説明欄が伸び縮みしないよう、登録フォームの帯は最小の高さを固定する
+   (border-boxで、パディング4px・6px + サムネイル48px = 58px。上下の余白6px・8pxを足して72px)。 */
+.add-task-form-wide .attachment-strip[data-pending] {
+  min-height: 58px;
+}
+.add-task-form-wide #add-task-description {
+  height: calc(100% - 21px - var(--desc-bar-h) - 72px);
+}
+
 @media (max-width: 900px) {
   .add-task-form-wide .detail-main,
   .edit-task-layout .detail-main {

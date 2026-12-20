@@ -127,6 +127,32 @@
   }
 
   /**
+   * 説明欄から、指定したURLの画像(![…](url))への参照を取り除く。その画像だけで1行を占めていればその行ごと消し、
+   * 文章の途中にあれば参照だけを消す。登録フォームの帯で×を押した時に使う。
+   */
+  function removeImageReference(text, url) {
+    const escaped = String(url).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const whole = new RegExp(`^!\\[[^\\]]*\\]\\(${escaped}\\)$`);
+    const inline = new RegExp(`!\\[[^\\]]*\\]\\(${escaped}\\)`, 'g');
+    const out = [];
+    for (const line of String(text == null ? '' : text).split('\n')) {
+      if (whole.test(line.trim())) continue;
+      out.push(line.replace(inline, ''));
+    }
+    return out.join('\n');
+  }
+
+  /** 登録フォームの仮保持画像(Map: 仮URL → {file,name})を、帯に出す一覧の形にする。idは仮URL。 */
+  function pendingToAttachments(pending) {
+    return Array.from(pending || [], ([url, { file, name }]) => ({ id: url, name, url, sizeBytes: file && file.size }));
+  }
+
+  /** 登録フォーム用の帯の外枠(タスクがまだ無いのでtaskIdは持たず、data-pendingで見分ける)。 */
+  function buildPendingStripHtml() {
+    return `<div class="attachment-strip" data-pending="1" aria-label="添付画像">${buildStripInnerHtml([])}</div>`;
+  }
+
+  /**
    * 添付のサムネイルの帯の中身(固定領域に置く)。1枚ずつ、クリックで拡大・×で削除。
    * 末尾は常に「追加」ボタン兼ドロップ先。attachmentsがnullなら取得中。
    */
@@ -174,6 +200,7 @@
     isAttachmentImageUrl, isPendingImageUrl, isRenderableImageUrl,
     formatSize, nameForFile, pickImageFiles, hasImageFiles,
     markdownFor, insertAtCursor, replaceImageUrls, replaceFailedImages,
-    buildStripInnerHtml, buildStripHtml, resolveAttachments,
+    removeImageReference, pendingToAttachments,
+    buildStripInnerHtml, buildStripHtml, buildPendingStripHtml, resolveAttachments,
   };
 });

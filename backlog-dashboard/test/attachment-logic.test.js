@@ -140,3 +140,38 @@ test('formatSize prints human friendly sizes', () => {
   assert.equal(logic.formatSize(-1), '');
   assert.equal(logic.formatSize(undefined), '');
 });
+
+test('removeImageReference removes the whole line for a stand-alone image, only the reference inside a sentence', () => {
+  const ref = '![a.png](blob:x/1)';
+  assert.equal(logic.removeImageReference(`前\n${ref}\n後`, 'blob:x/1'), '前\n後');
+  assert.equal(logic.removeImageReference(ref, 'blob:x/1'), '');
+  assert.equal(logic.removeImageReference(`文の途中${ref}の続き`, 'blob:x/1'), '文の途中の続き');
+  // 他の画像・文中のblob URLそのものは触らない
+  assert.equal(
+    logic.removeImageReference('![b](blob:x/2)\n![a](blob:x/1)\nblob:x/1 はそのまま', 'blob:x/1'),
+    '![b](blob:x/2)\nblob:x/1 はそのまま',
+  );
+  // 同じ画像を複数回貼っていても全部消す。URLに正規表現の記号が入っていても壊れない
+  assert.equal(logic.removeImageReference('![a](blob:h/a.b)\nx\n![a](blob:h/a.b)', 'blob:h/a.b'), 'x');
+  assert.equal(logic.removeImageReference('![a](blob:h/aXb)', 'blob:h/a.b'), '![a](blob:h/aXb)');
+  assert.equal(logic.removeImageReference(null, 'blob:x/1'), '');
+});
+
+test('pendingToAttachments turns the add form pending map into strip items keyed by the blob URL', () => {
+  const pending = new Map([['blob:x/1', { file: { size: 2048 }, name: 'a.png' }], ['blob:x/2', { file: { size: 10 }, name: 'b.jpg' }]]);
+  assert.deepEqual(logic.pendingToAttachments(pending), [
+    { id: 'blob:x/1', name: 'a.png', url: 'blob:x/1', sizeBytes: 2048 },
+    { id: 'blob:x/2', name: 'b.jpg', url: 'blob:x/2', sizeBytes: 10 },
+  ]);
+  assert.deepEqual(logic.pendingToAttachments(undefined), []);
+  const html = logic.buildStripInnerHtml(logic.pendingToAttachments(pending));
+  assert.match(html, /data-attachment-id="blob:x\/1"/);
+  assert.match(html, /attachment-add-btn/);
+});
+
+test('buildPendingStripHtml marks the strip as pending and has no task id', () => {
+  const html = logic.buildPendingStripHtml();
+  assert.match(html, /class="attachment-strip" data-pending="1"/);
+  assert.ok(!html.includes('data-task-id'));
+  assert.match(html, /attachment-add-btn/);
+});
