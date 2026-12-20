@@ -4,7 +4,8 @@
 //
 // 画像は貼った時点でサーバーへ保存される(説明欄の保存を待たない)。説明欄に参照を差し込むのは
 // カーソル位置への挿入(A)、詳細モーダルの説明欄の上にある帯(B)は添付全件の一覧で、削除もそこから行う。
-// 登録フォームはタスクがまだ無いため、画像はブラウザで仮保持し、タスク追加後にアップロードして参照を差し替える。
+// 登録フォームはタスクがまだ無いため、画像はブラウザで仮保持し(帯にも仮画像として並べる)、
+// タスク追加後に帯の全件をアップロードして参照を差し替える。
 
 // タスクID -> 添付配列(貼った順)。アップロード・削除の直後に更新し、WS再描画後も帯を即座に出せるようにする
 const attachmentCache = new Map();
@@ -121,11 +122,31 @@ function pendingImagesOf(textarea) {
   return textarea._pendingImages;
 }
 
+// 登録フォームの帯(.attachment-strip[data-pending])を、仮保持している画像の一覧で描き直す
+function renderPendingStrip(textarea) {
+  const strip = textarea && textarea._pendingStrip;
+  if (!strip) return;
+  strip.innerHTML = attachmentLogic.buildStripInnerHtml(attachmentLogic.pendingToAttachments(textarea._pendingImages));
+}
+
 // 登録フォームを開き直す時などに、アップロード前の仮画像を捨てる
 function clearPendingImages(textarea) {
-  if (!textarea || !textarea._pendingImages) return;
-  for (const url of textarea._pendingImages.keys()) URL.revokeObjectURL(url);
-  textarea._pendingImages.clear();
+  if (!textarea) return;
+  if (textarea._pendingImages) {
+    for (const url of textarea._pendingImages.keys()) URL.revokeObjectURL(url);
+    textarea._pendingImages.clear();
+  }
+  renderPendingStrip(textarea);
+}
+
+// 登録フォームの帯の×: 仮画像を外し、説明欄に差し込んだ参照も一緒に消す
+function removePendingImage(textarea, url) {
+  if (!textarea || !textarea._pendingImages || !textarea._pendingImages.has(url)) return;
+  URL.revokeObjectURL(url);
+  textarea._pendingImages.delete(url);
+  textarea.value = attachmentLogic.removeImageReference(textarea.value, url);
+  renderPendingStrip(textarea);
+  textarea.dispatchEvent(new Event('input', { bubbles: true })); // 保存ボタン・プレビューの更新
 }
 
 async function handleTextareaImageFiles(textarea, files, getTaskId) {
@@ -141,6 +162,7 @@ async function handleTextareaImageFiles(textarea, files, getTaskId) {
       pendingImagesOf(textarea).set(url, { file, name });
       insertIntoTextarea(textarea, attachmentLogic.markdownFor(name, url));
     });
+    renderPendingStrip(textarea);
     if (tooLarge.length > 0 && typeof showAlert === 'function') {
       await showAlert(tooLarge.map(f => `${f.name || '画像'}: 大きすぎるよ（1枚10MBまで）`).join('\n'));
     }
@@ -156,10 +178,16 @@ async function handleTextareaImageFiles(textarea, files, getTaskId) {
 }
 
 // app.jsから呼ぶ: 説明欄のtextareaに、画像の貼り付け(Ctrl+V)とドロップを被せる。
-// getTaskIdが空を返す間(登録フォーム)は仮保持モードで動く。文字の貼り付けには干渉しない
-function wireDescriptionImages(textarea, getTaskId) {
+// getTaskIdが空を返す間(登録フォーム)は仮保持モードで動く。文字の貼り付けには干渉しない。
+// 仮保持モードでは、opts.stripに登録フォームの帯を渡すと、仮画像を帯に並べて×・追加ボタン・ドロップも使える
+function wireDescriptionImages(textarea, getTaskId, opts = {}) {
   if (!textarea || textarea.dataset.imagesWired) return;
   textarea.dataset.imagesWired = '1';
+  if (opts.strip) {
+    textarea._pendingStrip = opts.strip;
+    opts.strip._pendingTextarea = textarea;
+    renderPendingStrip(textarea);
+  }
   textarea.addEventListener('paste', (e) => {
     if (!attachmentLogic.hasImageFiles(e.clipboardData)) return;
     e.preventDefault();
@@ -190,8 +218,8 @@ async function finalizePendingImages(textarea, taskId, sentDescription) {
   const map = {};
   const failed = [];
   const problems = [];
+  // 帯に並んでいる仮画像は全て添付する(保存済みの帯と同じく、説明欄の参照を手で消しても添付は残る。外すなら帯の×)
   for (const [blobUrl, { file, name }] of pending) {
-    if (!sentDescription.includes(`](${blobUrl})`)) continue; // 参照を消した画像は添付しない
     try {
       map[blobUrl] = (await uploadTaskImage(taskId, file, name)).url;
     } catch (e) {
@@ -248,9 +276,9 @@ document.addEventListener('keydown', (e) => {
 // --- 帯・本文の画像の操作(イベント委譲。モーダルが作り直されても配線し直さなくてよい) ---
 
 let attachmentFileInput = null;
-let attachmentFileInputTaskId = null;
+let attachmentFileInputTarget = null; // {taskId} か、登録フォームの {textarea}
 
-function openAttachmentFilePicker(taskId) {
+function openAttachmentFilePicker(target) {
   if (!attachmentFileInput) {
     attachmentFileInput = document.createElement('input');
     attachmentFileInput.type = 'file';
@@ -259,13 +287,15 @@ function openAttachmentFilePicker(taskId) {
     attachmentFileInput.hidden = true;
     attachmentFileInput.addEventListener('change', async () => {
       const files = [...attachmentFileInput.files];
-      const taskIdToUse = attachmentFileInputTaskId;
+      const targetToUse = attachmentFileInputTarget;
       attachmentFileInput.value = '';
-      if (taskIdToUse && files.length > 0) await uploadFilesToTask(taskIdToUse, files);
+      if (!targetToUse || files.length === 0) return;
+      if (targetToUse.textarea) await handleTextareaImageFiles(targetToUse.textarea, files, () => null);
+      else await uploadFilesToTask(targetToUse.taskId, files);
     });
     document.body.appendChild(attachmentFileInput);
   }
-  attachmentFileInputTaskId = taskId;
+  attachmentFileInputTarget = target;
   attachmentFileInput.click();
 }
 
@@ -309,12 +339,13 @@ document.addEventListener('click', (e) => {
   if (strip && deleteBtn) {
     e.preventDefault();
     const thumb = deleteBtn.closest('.attachment-thumb');
-    deleteTaskAttachment(strip.dataset.taskId, Number(thumb && thumb.dataset.attachmentId));
+    if (strip.dataset.pending) removePendingImage(strip._pendingTextarea, thumb && thumb.dataset.attachmentId);
+    else deleteTaskAttachment(strip.dataset.taskId, Number(thumb && thumb.dataset.attachmentId));
     return;
   }
   if (strip && target.closest('.attachment-add-btn')) {
     e.preventDefault();
-    openAttachmentFilePicker(strip.dataset.taskId);
+    openAttachmentFilePicker(strip.dataset.pending ? { textarea: strip._pendingTextarea } : { taskId: strip.dataset.taskId });
     return;
   }
   const thumbImg = strip && target.closest('.attachment-thumb img');
@@ -349,7 +380,8 @@ document.addEventListener('drop', (e) => {
   strip.classList.remove('attachment-drop-over');
   if (!attachmentLogic.hasImageFiles(e.dataTransfer)) return;
   e.preventDefault();
-  uploadFilesToTask(strip.dataset.taskId, e.dataTransfer.files);
+  if (strip.dataset.pending) handleTextareaImageFiles(strip._pendingTextarea, e.dataTransfer.files, () => null);
+  else uploadFilesToTask(strip.dataset.taskId, e.dataTransfer.files);
 });
 
 // 詳細モーダルを開いていて、文字入力欄にフォーカスが無い時のCtrl+Vは、そのタスクの帯へ添付する
@@ -362,5 +394,6 @@ document.addEventListener('paste', (e) => {
   const strip = strips[strips.length - 1]; // 一番手前(後から開いた)モーダルの帯
   if (!strip) return;
   e.preventDefault();
-  uploadFilesToTask(strip.dataset.taskId, e.clipboardData.files);
+  if (strip.dataset.pending) handleTextareaImageFiles(strip._pendingTextarea, e.clipboardData.files, () => null);
+  else uploadFilesToTask(strip.dataset.taskId, e.clipboardData.files);
 });

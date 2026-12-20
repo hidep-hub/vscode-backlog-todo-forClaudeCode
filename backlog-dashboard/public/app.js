@@ -11132,6 +11132,7 @@ function getOrCreateAddForm() {
           </div>
           <div class="settings-group">
             <label>説明（任意）</label>
+            ${attachmentLogic.buildPendingStripHtml()}
             <textarea id="add-task-description" rows="4" placeholder="補足があれば"></textarea>
           </div>
         </div>
@@ -11323,8 +11324,8 @@ function openAddTaskForm(defaultStatus, defaultProject, parentId, defaults) {
   wireDescriptionPreview(addDescInput, { split: true }); // BT-462, BT-496(分割表示あり): フォームは使い回すため初回だけ被せ、開くたびに記憶したモードへ戻す
   if (addDescInput.resetDescriptionPreview) addDescInput.resetDescriptionPreview();
   // BT-514: 登録フォームはタスクがまだ無いため、貼った画像は仮保持し、追加後にアップロードする。開くたびに前回の仮画像は捨てる
+  wireDescriptionImages(addDescInput, () => null, { strip: form.querySelector('.attachment-strip[data-pending]') });
   clearPendingImages(addDescInput);
-  wireDescriptionImages(addDescInput, () => null);
   form.querySelector('#add-task-assignee').value = '';
   form.querySelector('#add-task-start-date').value = '';
   form.querySelector('#add-task-due-date').value = '';
