@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.40.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.41.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -124,6 +124,14 @@ AGENTS.md.sample（Git管理の唯一の正本）
     - 取得: `GET /api/board`・`GET /api/task/:id`のitem（子にも）に`commentCount`と`latestComment:{id,body,createdAt,createdBy}`（無ければ`null`）が付く。**boardの`latestComment.body`は先頭120文字まで**（配信の肥大化を避けるため。全文・全件は`GET /api/task/:id`のitemが持つ`comments`（新しい順）か、`GET /api/task-comments`で取る）。EPICの`commentCount`/`latestComment`はEPIC自身のコメントのみで、子の分は含まない。タスクを`move-task`でワークスペース移管してもコメントは付いてくる
     - **週報のコメント列（`columns`にキー`comment`、ラベル「コメント」）**: 既定の列には入っておらず、選んだ時だけ出る。**集計期間内（JSTのfrom 0:00〜to翌日0:00）に投稿された最新の1件**を出し、期間外の古いコメントは出さない（無ければ空欄）。EPIC行は、EPIC自身とヒットした子の「期間内の最新コメント」のうち、いちばん新しい1件を出す。子のコメントには、どの子の話か分かるよう先頭に子のID（`XX-001: …`）が付く。ヒットしない子のコメントは出さない
     - **AIがコメントを残す場合の作法**: 作業の節目（方針に合意した、調査で原因が分かった、レビュー待ち、など報告に値する状況）で、1〜2文の短い状況を`add-task-comment`で残す。**説明欄（`description`）の代わりにはしない**（説明欄は対象範囲・合意した方針・作業結果を残す恒久的な記録で、コメントは時系列の状況メモ）
+  - **タスクの画像添付（BT-513、API 2.41.0）**: タスクにスクショなどの画像を貼っておく仕組み。`task_attachments`テーブル（既存テーブルは拡張しない）にメタ情報を持ち、**実体は`<backlogDir>/attachments/<タスクの内部ID>/<uuid>.<拡張子>`に置く**（`backlogDir`はリポジトリの外のためgit追跡の対象外。初回アップロード時に自動作成される。フォルダ名とURLは表示IDではなく内部IDなので、`move-task`でワークスペースを移しても壊れない）。**バックアップ（`/api/backup`）の対象に`attachments/`を含む**（`files/attachments/`に入る）
+    - アップロード: `POST /api/upload-task-image?taskId=XX-001&filename=shot.png&actor=claude-code` — **本文は画像のバイナリをそのまま送る**（JSONでもbase64でもない。`Content-Type`は見ない）。→ `{ok, taskId, attachment:{id,name,mime,sizeBytes,url,createdAt,createdBy}, attachmentCount}`。`filename`はURLエンコードして渡す（日本語可。パス区切りより前は捨てる）
+    - **制限**: 1枚10MBまで（超過は413 `too_large`。`Content-Length`で先に弾き、本文は読み捨てる）。形式は**png/jpeg/gif/webpだけ**で、拡張子やヘッダではなく**先頭バイトで判定**する（それ以外は415 `unsupported_type`。**SVGはスクリプトを含められるため不可**）。空は400 `invalid_body`、`taskId`が無ければ400 `invalid_request`、存在しない（論理削除済み含む）タスクは404 `not_found`。バックアップ中は全POST共通の409
+    - 一覧: `GET /api/task-attachments?taskId=XX-001` → `{taskId, attachments:[{id,name,mime,sizeBytes,url,createdAt,createdBy}]}`（貼った順）。削除: `POST /api/delete-task-attachment {attachmentId}` → `{ok, taskId, attachmentCount}`（DBの行とファイルを消す。存在しないIDは404 `attachment_not_found`、整数以外は400）
+    - 配信: `GET /api/task-image/<内部ID>/<保存名>`（`url`の値そのもの）。**DBに登録された添付だけ**を返し、未登録のファイルや`..`を含む名前は404（パストラバーサル対策）。`X-Content-Type-Options: nosniff`と長めのキャッシュ（保存名はUUIDで不変）を付ける
+    - **サイレント**: 追加・削除は履歴（`task_events`、`/api/activity`）に記録せず、`tasks.updated_at`/`updated_by`も更新しない（コメントと同じ方針）。`actor`だけ添付自身の`createdBy`に残る
+    - 取得: `GET /api/board`・`GET /api/task/:id`のitem（子にも）に`attachmentCount`が付く。**一覧（URL等）は`GET /api/task/:id`の`attachments`だけ**で、boardには載せない（配信の肥大化を避けるため）。EPICの`attachmentCount`は自身の分のみ
+    - **AIが添付する場合の作法**: ユーザーが指定した、または作業で得た画像だけを添付し、`actor`に自身の識別子を渡す。画像を説明欄に差し込みたい時は、アップロード後に返る`url`を`![名前](url)`として`append-task-description`で追記する
   - **外部ITS連携（BM-071、API 2.6.0）**: GitHub以外の外部チケット（Redmine/GitLab）とタスクの紐づけ。`GET /api/board`・`GET /api/task/:id`のitem（子にも）に`externalLinks: [{source, key, url, projectRef}]`が付く。**GitHub分は従来どおり`githubIssueNumber`/`githubIssueUrl`で、`externalLinks`には含まれない**。1タスクにつきsourceごとに1件まで
     - 設定API: `GET /api/its-settings?prefix=XX`（`prefix`は`projects[].prefix`）/ `POST /api/its-settings {prefix, source, projectUrl?, token?}` / `GET /api/its-host-status?source=&url=`。**トークンは秘密情報のため、AIは扱わない（設定の入力・参照・ログ出力をしない）。設定はユーザーがUIで行う**
   - **Redmine取り込み（BM-072、API 2.7.0）**: 外部への書き戻しはしない読み取り専用の取り込み
