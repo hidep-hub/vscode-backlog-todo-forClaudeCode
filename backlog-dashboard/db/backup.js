@@ -169,6 +169,24 @@ function dirSize(dir) {
   return walkFiles(dir).reduce((sum, rel) => sum + fs.statSync(path.join(dir, ...rel.split('/'))).size, 0);
 }
 
+/**
+ * manifestのファイル一覧から、画像添付(BT-513。files/attachments/配下)の枚数と合計サイズを数える。
+ * 添付に対応する前のバックアップのmanifestには無いので、0枚になる。filesは環境ファイル全体(画像を含む)のまま。
+ * @param {{path: string, sizeBytes?: number}[]} manifestFiles
+ * @returns {{count: number, sizeBytes: number}}
+ */
+function summarizeAttachments(manifestFiles) {
+  let count = 0;
+  let sizeBytes = 0;
+  for (const f of manifestFiles || []) {
+    if (typeof f.path === 'string' && f.path.startsWith('files/attachments/')) {
+      count += 1;
+      sizeBytes += Number(f.sizeBytes) || 0;
+    }
+  }
+  return { count, sizeBytes };
+}
+
 function listBackups(backupsDir) {
   if (!fs.existsSync(backupsDir)) return [];
   const names = fs.readdirSync(backupsDir, { withFileTypes: true })
@@ -189,6 +207,7 @@ function listBackups(backupsDir) {
       integrity: manifest ? manifest.integrity : null,
       counts: manifest ? manifest.counts : null,
       files: manifest ? manifest.files.length : null,
+      attachments: manifest ? summarizeAttachments(manifest.files) : null,
       skipped: manifest ? manifest.skipped : null,
     };
   });
@@ -305,6 +324,7 @@ function createBackupManager({ getDb, backlogDir, sources, clock = () => new Dat
         integrity,
         counts,
         files: manifestFiles.length,
+        attachments: summarizeAttachments(manifestFiles),
         skipped,
         rotatedOut: remove,
       };
@@ -338,4 +358,5 @@ module.exports = {
   backupNameFromDate,
   isBackupName,
   inspectDatabase,
+  summarizeAttachments,
 };
