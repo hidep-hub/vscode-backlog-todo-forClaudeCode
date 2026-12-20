@@ -9,6 +9,7 @@ const tasksRepo = require('./tasks-repo');
 const tagsRepo = require('./tags-repo');
 const externalLinksRepo = require('./external-links-repo');
 const commentsRepo = require('./comments-repo');
+const attachmentsRepo = require('./attachments-repo');
 
 function getStatusList(db) {
   return db.prepare('SELECT code, label, sort_order FROM statuses ORDER BY sort_order').all();
@@ -79,6 +80,8 @@ function toTaskItem(row, { statusLabelMap, projectName }) {
     // comments(buildTaskDetail)で返す。全件を載せるとWebSocket配信が際限なく膨らむため。
     commentCount: row.__commentSummary ? row.__commentSummary.count : 0,
     latestComment: row.__commentSummary ? row.__commentSummary.latest : null,
+    // BT-513: 画像添付の件数。一覧(URL等)はboardに載せず、GET /api/task/:idのattachmentsで返す。
+    attachmentCount: row.__attachmentCount || 0,
   };
 }
 
@@ -198,7 +201,9 @@ function buildBoardFromDb(db, config, workspace = null, options = {}) {
   const tagsByTaskId = noRowsInScope ? {} : tagsRepo.listTagsForTasks(db, idPlaceholders ? taskIds : null);
   const externalLinksByTaskId = noRowsInScope ? {} : externalLinksRepo.listLinksForTasks(db, idPlaceholders ? taskIds : null);
   const commentSummaryByTaskId = noRowsInScope ? {} : commentsRepo.summarizeForTasks(db, idPlaceholders ? taskIds : null);
+  const attachmentCountByTaskId = noRowsInScope ? {} : attachmentsRepo.countsForTasks(db, idPlaceholders ? taskIds : null);
   for (const row of allRows) {
+    row.__attachmentCount = attachmentCountByTaskId[row.id] || 0;
     row.__deliverables = deliverablesByTaskId[row.id] || [];
     row.__dueDateHistory = dueHistoryByTaskId[row.id] || [];
     row.__tags = tagsByTaskId[row.id] || [];
@@ -372,6 +377,9 @@ function buildTaskDetail(db, config, displayId) {
   const commentSummaryByTaskId = commentsRepo.summarizeForTasks(db, relevantIds);
   row.__commentSummary = commentSummaryByTaskId[row.id] || null;
   for (const c of childRows) c.__commentSummary = commentSummaryByTaskId[c.id] || null;
+  const attachmentCountByTaskId = attachmentsRepo.countsForTasks(db, relevantIds);
+  row.__attachmentCount = attachmentCountByTaskId[row.id] || 0;
+  for (const c of childRows) c.__attachmentCount = attachmentCountByTaskId[c.id] || 0;
 
   const pinnedTaskIds = new Set(db.prepare(`SELECT task_id FROM pins WHERE task_id IN (${placeholders})`).all(...relevantIds).map(r => r.task_id));
   const runningTaskIds = new Set(db.prepare(`SELECT task_id FROM running_tasks WHERE task_id IN (${placeholders})`).all(...relevantIds).map(r => r.task_id));
@@ -390,6 +398,8 @@ function buildTaskDetail(db, config, displayId) {
   item.agentId = activeAgentByTaskId.get(row.id) || null;
   // BM-136: 詳細(完全なitem)にだけコメント全件(新しい順)を載せる。子タスクの分は件数と最新1件のみ。
   item.comments = commentsRepo.listCommentsForTaskId(db, row.id);
+  // BT-513: 詳細(完全なitem)にだけ添付の一覧(貼った順)を載せる。子タスクの分は件数のみ。
+  item.attachments = attachmentsRepo.listAttachmentsForTaskId(db, row.id);
 
   const children = childRows.map(childRow => {
     const childItem = toTaskItem(childRow, { statusLabelMap, projectName });

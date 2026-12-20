@@ -166,6 +166,21 @@ const DDL = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_task_comments_task
     ON task_comments(task_id, created_at, id)`,
+  // BT-513: タスクへの画像添付。実体は<backlogDir>/attachments/<task_id>/<stored_name>に置き、
+  // ここにはメタ情報だけを持つ。既存テーブルは拡張しない。履歴(task_events)には記録しない(サイレント)。
+  // フォルダ名・URLには表示IDではなく内部ID(task_id)を使う(ワークスペース移管で表示IDが変わっても壊れないため)。
+  `CREATE TABLE IF NOT EXISTS task_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL REFERENCES tasks(id),
+    stored_name TEXT NOT NULL UNIQUE,
+    original_name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_task_attachments_task
+    ON task_attachments(task_id, id)`,
 ];
 
 // BM-081: タイトル・本文(description)のサーバー側全文検索用FTS5仮想テーブル。
