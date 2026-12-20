@@ -18,6 +18,7 @@ const { buildTaskCsv } = require('./db/csv-export');
 const weeklyReport = require('./db/weekly-report');
 const { createTagsApi } = require('./tags-api');
 const { createCommentsApi } = require('./comments-api');
+const { createAttachmentsApi } = require('./attachments-api');
 const { createCategoriesApi } = require('./categories-api');
 const { createItsSettingsApi } = require('./its-settings-api');
 const { createItsImportApi } = require('./its-import-api');
@@ -35,6 +36,8 @@ const PORT = config.port || 3333;
 const BACKLOG_DIR = config.backlogDir.replace(/^~/, os.homedir());
 const GITHUB_CREDENTIALS_PATH = path.join(__dirname, 'github-credentials.json');
 const ITS_CREDENTIALS_PATH = path.join(__dirname, 'its-credentials.json');
+// 画像添付の保存先(BT-513)。backlogDir配下でリポジトリの外。初回アップロード時に作られる。
+const ATTACHMENTS_DIR = path.join(BACKLOG_DIR, 'attachments');
 
 // バックアップ(BT-370)。DBに加え、git管理外の環境ファイルもまとめて取得する。
 // 存在しないものは失敗にせずmanifestのskippedに記録される。
@@ -47,6 +50,8 @@ const backupManager = createBackupManager({
     { rel: 'backlog-dashboard/github-credentials.json', abs: GITHUB_CREDENTIALS_PATH },
     { rel: 'backlog-dashboard/its-credentials.json', abs: ITS_CREDENTIALS_PATH },
     { rel: 'docs', abs: path.join(__dirname, '..', 'docs') },
+    // 画像添付の実体(BT-513)。DBにはメタ情報しか無いため、画像もバックアップに含める。
+    { rel: 'attachments', abs: ATTACHMENTS_DIR },
   ],
 });
 
@@ -878,6 +883,15 @@ const handleCommentsApi = createCommentsApi({
   onChange: () => broadcastUpdate(),
 });
 
+// 画像添付API(BT-513)。添付の追加・削除はカードの件数表示(boardのattachmentCount)に影響するため、
+// コメントと同様に変更のたびにboardをbroadcastする。
+const handleAttachmentsApi = createAttachmentsApi({
+  getDb: () => getDb(BACKLOG_DIR),
+  attachmentsDir: ATTACHMENTS_DIR,
+  readRequestBody,
+  onChange: () => broadcastUpdate(),
+});
+
 // カテゴリAPI(BM-105)。カテゴリ操作(改名/削除/統合)はtasks.categoryを書き換えboard表示に
 // 影響するため、tagsと同様に変更のたびにboardをbroadcastする。
 const handleCategoriesApi = createCategoriesApi({
@@ -1114,6 +1128,9 @@ function serveStatic(req, res) {
 
   // API: タスクコメント機能(BM-136)
   if (handleCommentsApi(req, res)) return;
+
+  // API: 画像添付機能(BT-513)
+  if (handleAttachmentsApi(req, res)) return;
 
   // API: カテゴリ機能(BM-105)
   if (handleCategoriesApi(req, res)) return;

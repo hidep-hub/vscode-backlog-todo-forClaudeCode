@@ -34,6 +34,7 @@
 | タグの作成・更新・削除・統合 | `POST /api/create-tag`, `POST /api/update-tag`, `POST /api/delete-tag`, `POST /api/merge-tags` |
 | タスクへのタグ付け外し | `POST /api/update-task-tags` |
 | タスクコメントの追加・削除・一覧 | `POST /api/add-task-comment`, `POST /api/delete-task-comment`, `GET /api/task-comments` |
+| タスクの画像添付（追加・削除・一覧・配信） | `POST /api/upload-task-image`, `POST /api/delete-task-attachment`, `GET /api/task-attachments`, `GET /api/task-image/:taskId/:file` |
 
 書き込みAPIは `application/json` のUTF-8で呼び出します。AIエージェントは状態、実行中、今日やるの各操作に自身の `actor` を渡します。
 
@@ -60,6 +61,15 @@ GitHub以外の外部チケット管理（Redmine、GitLab）とタスクを紐�
 - Redmineはトラッカーを指定して取得し、取得した一覧の中で親子関係（最大2階層）を組み立てます。GitLabはトラッカー・親子構造の概念が無いため、フラットな一覧として取り込みます。
 - 取り込む項目は件名・説明・期日（Redmineは開始日も）で、ステータスは常に `todo` で作成します。
 - 1回の読み込みは最大500件で、続きがある場合は追加で読み込めます。
+
+## 画像添付
+
+スクリーンショットなどの画像をタスクに添付できます。APIで追加・削除・一覧取得・配信ができ、一覧は `GET /api/task/:id` の `attachments`、件数は `GET /api/board` の各タスクの `attachmentCount` で取得できます。
+
+- 添付できるのは png / jpeg / gif / webp で、1枚10MBまでです。SVGは安全のため受け付けません。判定は拡張子ではなく中身で行います。
+- 画像の実体は `<backlogDir>/attachments/<タスクの内部ID>/` に保存します。`backlogDir` はリポジトリの外にあるため、画像がGitに入ることはありません。フォルダは初回の添付時に自動で作られます。
+- 添付の追加・削除は履歴に記録せず、タスクの更新日時・更新者も変えません（コメントと同じ扱い）。
+- 画像はバックアップの対象に含まれます。
 
 ## バックアップとエクスポート
 
