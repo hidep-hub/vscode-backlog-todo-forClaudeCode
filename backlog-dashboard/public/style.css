@@ -10494,6 +10494,82 @@ body.is-home #board-lane-mode-btn {
   box-shadow: none;
 }
 
+/* BT-516: リストのEPICは、配下の子を枠の中にインデントして並べる(親=大きなひとつの枠) */
+.column-list .card.has-list-children {
+  flex-wrap: wrap;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-left-width: 3px;
+  border-left-color: var(--accent);
+}
+
+.column-list .list-children {
+  flex: 0 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 3px 0 2px;
+  padding-left: 18px;
+}
+
+.column-list .list-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 8px;
+  border-left: 3px solid var(--accent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  font-size: calc(var(--fs-title, 0.82rem) * 0.9);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.column-list .list-child:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--card));
+}
+
+/* 列と違うステータスの子は、グレーで通常の太さにして目立たせない */
+.column-list .list-child.is-other-status {
+  border-left-color: var(--border);
+  background: color-mix(in srgb, var(--text-muted) 8%, var(--card));
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.column-list .list-child.is-other-status:hover {
+  background: color-mix(in srgb, var(--text-muted) 16%, var(--card));
+}
+
+.column-list .list-child-id {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.64rem;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.column-list .list-child.is-other-status .list-child-id {
+  color: inherit;
+}
+
+.column-list .list-child-id .running-spinner {
+  width: 8px;
+  height: 8px;
+  border-width: 1.5px;
+}
+
+.column-list .list-child-title {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* 列が狭い時(2列表示の狭い幅・3列の横並び維持など)は、カテゴリを隠してタイトルの幅を確保する */
 @container (max-width: 250px) {
   .column-list .card-meta .category-badge {

@@ -4461,6 +4461,15 @@ function renderBoard(data) {
 
       card.innerHTML = `${pinHtml}${cardActionsHtml}${idHtml}${titleHtml}${metaHtml}${commentLineHtml}${cornerFooterHtml}`;
 
+      // BT-516: リスト表示のEPICは、配下の子を全件、枠の中にインデントして並べる
+      if (isListView && isEpic) {
+        const childrenEl = buildListChildrenEl(item, col.match);
+        if (childrenEl) {
+          card.classList.add('has-list-children');
+          card.appendChild(childrenEl);
+        }
+      }
+
       // 親Epicリンクのクリック（BT-201）: カード自体のクリック（子タスク詳細を開く）とは独立させ、
       // 親Epicの詳細（ミニボード）をこのカードをハイライトした状態で開く
       const parentEpicLinkEl = card.querySelector('.parent-epic-link');
@@ -9882,6 +9891,33 @@ function buildMiniBoard(epic) {
     }
   }
   refreshOpenTaskMarks(); // BM-154: ミニボードを作り直したので、開いている子の印を付け直す
+}
+
+// BT-516: リスト表示のEPIC枠の中に並べる子の行を作る。
+// 列と同じステータスの子は通常色・太字、それ以外はグレー(is-other-status)にして、列とのずれが分かるようにする。
+// 子の行のクリックは、EPICの詳細(ミニボード)をその子ハイライト付きで開く(完了列の親EPICリンクと同じ)。
+function buildListChildrenEl(epic, colMatch) {
+  const children = Array.isArray(epic.children) ? epic.children : [];
+  if (children.length === 0) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'list-children';
+  for (const child of children) {
+    const row = document.createElement('div');
+    const sameStatus = Array.isArray(colMatch) && colMatch.includes(child.statusCode);
+    row.className = 'list-child' + (sameStatus ? '' : ' is-other-status') + (child.running ? ' is-running' : '');
+    row.dataset.taskId = child.id;
+    row.title = `${child.id} ${child.title}（${child.status || child.statusCode}）`;
+    row.innerHTML = `<span class="list-child-id">${child.running ? '<span class="running-spinner"></span>' : ''}${escapeHtml(child.id)}</span><span class="list-child-title">${escapeHtml(child.title)}</span>`;
+    row.addEventListener('click', (ev) => {
+      if (selectionMode) return; // 選択モード中はEPICカードの選択として扱う(バブリングさせる)
+      ev.stopPropagation();
+      if (child.statusCode === 'done') expandedMiniCols.add('done'); // 完了済みの子がlimitで隠れないようにする
+      pendingHighlightChildId = child.id;
+      openCardDetail(epic);
+    });
+    wrap.appendChild(row);
+  }
+  return wrap;
 }
 
 function setupCardClick(card, item, isChildCard = false) {
