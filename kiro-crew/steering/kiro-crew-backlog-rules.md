@@ -2,7 +2,7 @@
 
 > このファイルは **KIRO-CREW（Linux）専用**。PC(Windows)版の `backlog-hub-rules.md`（本家の正本は GitHub の `AGENTS.md.sample`）とは独立しており、PC版の変更には追従しない。KIRO-CREW版へ反映したい変更が出た時だけ、ユーザーの指示で更新する。本家はWindows（PowerShell、文字化け対策の外だしファイル）が前提。ここには、その作法を持ち込まない。
 >
-> 最終同期: 2026-12-19（本家 API 2.40.0 まで確認済み。BT-503）。次に本家との差分を見る時は、ここから後の変更だけを見る。
+> 最終同期: 2026-12-22（本家 API 2.43.0 まで確認済み。BM-184）。次に本家との差分を見る時は、ここから後の変更だけを見る。
 
 
 ## 目的
@@ -155,10 +155,18 @@ PC版と違い、**起票前の承認は不要**。ただし、**起票は事後
 - すべての状態変更・コメント・実行中フラグ操作に `"actor":"kiro-crew"` を付ける。
 - **重い取得をしない。**（2026-12-19 追加）`GET /api/board` の全件取得と `GET /api/activity` は呼ばない。タスク数が多いと、ダッシュボードが数十秒止まり、`/api/health` も遅れて、プレビューが応答なしになる（BT-490 で実際に発生）。タスクの内容は `GET /api/task/:id`、過去の探し物は `GET /api/search`、ワークスペースの一覧は `GET /api/workspace-overview` を使う。
 
+## 日別の作成・完了数（BM-184、API 2.43.0）
+- ユーザーからワークスペースの活動グラフや日別の作成・完了件数を求められた時は、`GET /api/workspace-activity` を使う。`/api/board` や `/api/activity` を集計元にしない。
+- 呼ぶ前に、通常どおり `GET /api/health` を確認する。`apiVersion` が2.43.0未満、またはAPI版と本ルールが一致しない時は、このエンドポイントを呼ばず、ユーザーへ伝えて確認を待つ。
+- `days` は省略時30、指定できるのは1〜365。`workspace` は省略すると全ワークスペース、指定する場合は表示名ではなく `projects[].file` を渡す。全ワークスペース分が必要なら1回の呼び出しにする。
+- レスポンスは `asOf`、JST日付ごとの `created` / `done`、期間合計、`undatedDone` を含む。`undatedDone` は完了日がない現在DONEの件数。論理削除済みのタスクも過去実績に含み、完了後に未完了へ戻したタスクの過去の完了は復元しない。第一弾では `open` 系の件数は返らない。
+- このAPIは呼び出し時だけ集計する。定期ポーリングやワークスペースごとの連続呼び出しはしない。ダッシュボード表示・手動更新など必要な時だけ使う。
+
 ## 使うAPI（核）
 | 目的 | 呼び出し |
 |---|---|
 | 1件取得 | `GET /api/task/:id` |
+| 日別の作成・完了数 | `GET /api/workspace-activity?days=30&workspace=<projects[].file>`（API 2.43.0、必要時のみ。`workspace`省略で全件） |
 | 起票 | `POST /api/add-task`（上の例。子は`parentId`、EPICの親は普通に起票） |
 | 説明欄に追記 | `POST /api/append-task-description`（`{taskId, text, actor, timestamp?}`） |
 | コメント追加 | `POST /api/add-task-comment` |
