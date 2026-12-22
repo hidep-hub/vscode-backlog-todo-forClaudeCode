@@ -11,6 +11,7 @@ const { getDb } = require('./db/connection');
 const { buildBoardFromDb, buildDoneItemsPage, doneSinceDate, buildTaskDetail, buildSearchResults, buildWorkspaceCounts } = require('./db/board');
 const { buildActivity } = require('./db/activity');
 const { buildWorkspaceOverview } = require('./db/overview');
+const { buildWorkspaceActivity } = require('./db/workspace-activity');
 const tasksRepo = require('./db/tasks-repo');
 const categoriesRepo = require('./db/categories-repo');
 const { createBackupManager } = require('./db/backup');
@@ -1330,6 +1331,24 @@ function serveStatic(req, res) {
     const page = buildDoneItemsPage(db, config, workspace, { doneSince: doneSinceDate(doneDays), offset, limit });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(page));
+    return;
+  }
+
+  // API: GET /api/workspace-activity?days=30&workspace=<projects[].file> (BM-184)
+  // 日別の作成数・完了数だけを返す。board itemや履歴一覧は組み立てず、呼び出し時に必要列のみ集計する。
+  if (req.url && req.url.split('?')[0] === '/api/workspace-activity' && req.method === 'GET') {
+    const searchParams = new URL(req.url, 'http://localhost').searchParams;
+    const result = buildWorkspaceActivity(getDb(BACKLOG_DIR), config, {
+      days: searchParams.get('days'),
+      workspace: searchParams.has('workspace') ? searchParams.get('workspace') : undefined,
+    });
+    if (result.error) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: result.error }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result));
     return;
   }
 
