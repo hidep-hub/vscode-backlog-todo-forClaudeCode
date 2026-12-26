@@ -198,19 +198,20 @@ function columnSortSelectHtml(colId) {
   return `<select class="column-sort-select" data-col-id="${colId}" aria-label="${colId}の表示順">${options}</select>`;
 }
 
-// BT-508: 列ごとの「カード表示/リスト表示」。ブラウザへ列ごとに保存し、既定はカード。
+// BT-508/BT-521: 列ごとの「カード表示/ミニカード表示/リスト表示」。ブラウザへ列ごとに保存し、既定はカード。
 // 完了列(compact)は専用のリスト表示を従来どおり使うため、この切替の対象にしない。
 const COLUMN_VIEW_KEY_PREFIX = 'colView_';
 
 function columnViewMode(colId) {
-  return localStorage.getItem(COLUMN_VIEW_KEY_PREFIX + colId) === 'list' ? 'list' : 'card';
+  const saved = localStorage.getItem(COLUMN_VIEW_KEY_PREFIX + colId);
+  return saved === 'list' || saved === 'mini' ? saved : 'card';
 }
 
 function columnViewToggleHtml(colId, label) {
   const current = columnViewMode(colId);
   const btn = (mode, icon, text) =>
     `<button type="button" class="column-view-btn${current === mode ? ' is-active' : ''}" data-col-id="${escapeHtml(colId)}" data-view="${mode}" title="${escapeHtml(label)}を${text}で表示" aria-label="${escapeHtml(label)}を${text}で表示" aria-pressed="${current === mode}"><span class="material-icon ${icon}" aria-hidden="true"></span></button>`;
-  return `<span class="column-view-toggle">${btn('card', 'icon-view-grid', 'カード')}${btn('list', 'icon-view-list', 'リスト')}</span>`;
+  return `<span class="column-view-toggle">${btn('card', 'icon-view-grid', 'カード')}${btn('mini', 'icon-view-mini', 'ミニカード')}${btn('list', 'icon-view-list', 'リスト')}</span>`;
 }
 
 // BM-012: 週次計画ビューの列は、メインボードの列ID('todo'/'do'等)と同名のバケットIDを
@@ -4419,6 +4420,7 @@ function renderBoard(data) {
     const isCompact = col.compact || false;
     // BT-508: 完了列以外は、列ごとにカード/リストを切り替えられる(リストは通常カードをCSSで1行に組み替える)
     const isListView = !isCompact && columnViewMode(col.id) === 'list';
+    const isMiniView = !isCompact && columnViewMode(col.id) === 'mini';
 
     // フィルタ適用
     let items = col.items;
@@ -4474,7 +4476,7 @@ function renderBoard(data) {
     }
 
     const colEl = document.createElement('div');
-    colEl.className = 'column' + (isCompact ? ' column-compact' : '') + (isListView ? ' column-list' : '') + (col.id === 'done' ? ' column-done' : '');
+    colEl.className = 'column' + (isCompact ? ' column-compact' : '') + (isListView ? ' column-list' : '') + (isMiniView ? ' column-mini' : '') + (col.id === 'done' ? ' column-done' : '');
     // BM-049: レーン表示中は同じcol.idが複数回出現するため、id重複(無効なDOM)を避けて
     // narrow-rail-target-*のidは一枚ボード表示時のみ付与する(narrow railもレーン表示中は無効化する)。
     if (laneKey === null) {
@@ -4596,7 +4598,7 @@ function renderBoard(data) {
 
       const idHtml = id ? `<div class="card-id">${spinnerHtml}${epicIcon}${parentEpicLinkHtml}<span>${id}</span>${originIcon}</div>` : (originIcon || epicIcon ? `<div class="card-id">${spinnerHtml}${epicIcon}${originIcon}</div>` : '');
       // BT-508: リスト表示はタイトルが1行で省略されるため、全文をツールチップで見られるようにする
-      const titleAttr = isListView ? ` title="${escapeHtml(item.title)}"` : '';
+      const titleAttr = (isListView || isMiniView) ? ` title="${escapeHtml(item.title)}"` : '';
       const titleHtml = showField('title') ? `<div class="card-title"${titleAttr}>${epicTitleChip}${singleTitleChip}${childTitleChip}${escapeHtml(item.title)}</div>` : '';
       // BM-111: ワークスペースを1つに絞っているとき(currentFilterが非空)は全カード同じ値になり
       // 情報量がゼロなので出さない(Plan Board側のwsBadge/BM-012と同じ考え方)。
@@ -4888,7 +4890,7 @@ function renderBoard(data) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const colId = btn.dataset.colId;
-      const view = btn.dataset.view === 'list' ? 'list' : 'card';
+      const view = btn.dataset.view; // 'card' | 'mini' | 'list'
       if (columnViewMode(colId) === view) return;
       localStorage.setItem(COLUMN_VIEW_KEY_PREFIX + colId, view);
       renderBoard(lastBoardData);
@@ -7786,8 +7788,8 @@ function updateBoardColumnsStacked() {
     const stacked = getComputedStyle(columns).flexDirection === 'column';
     if (columns.classList.contains('columns-stacked') === stacked) return;
     columns.classList.toggle('columns-stacked', stacked);
-    // リスト表示の列のタイトルには、描画時に全文のツールチップを付けているので触らない
-    columns.querySelectorAll(':scope > .column:not(.column-compact):not(.column-list) .card-title').forEach(title => {
+    // リスト表示・ミニカード表示の列のタイトルには、描画時に全文のツールチップを付けているので触らない
+    columns.querySelectorAll(':scope > .column:not(.column-compact):not(.column-list):not(.column-mini) .card-title').forEach(title => {
       if (stacked) title.setAttribute('title', title.textContent.trim());
       else title.removeAttribute('title');
     });
