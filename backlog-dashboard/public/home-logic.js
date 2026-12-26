@@ -116,6 +116,119 @@
       + `<div><dt>合計タスク数</dt><dd>${esc(t.total || 0)}</dd></div></dl>`;
   }
 
+  // --- リスト(表)表示 (BT-512) ---
+  // 対象はピン留めを含む全ワークスペース(カード表示の通常区画はピン留め以外)。列の定義・絞り込み・並べ替え・行HTMLをここに置く。
+  const LIST_COLUMNS = [
+    { key: 'name', label: '名前', type: 'text' },
+    { key: 'prefix', label: 'prefix', type: 'text' },
+    { key: 'category', label: 'カテゴリ', type: 'text' },
+    ...STATUS_CHIPS.map(({ code, label }) => ({ key: code, label, type: 'number' })),
+    { key: 'running', label: '実行中', type: 'number' },
+    { key: 'updated', label: '最終更新', type: 'date' },
+  ];
+  const DEFAULT_SORT = { key: 'updated', dir: 'desc' };
+
+  /** 保存された並び順を検証する。不正なら既定(最終更新の新しい順)。 */
+  function normalizeSort(sort) {
+    const valid = !!sort && LIST_COLUMNS.some(c => c.key === sort.key) && (sort.dir === 'asc' || sort.dir === 'desc');
+    return valid ? { key: sort.key, dir: sort.dir } : { ...DEFAULT_SORT };
+  }
+
+  /** 列見出しを押した後の並び順。同じ列なら昇順/降順を反転し、別の列なら文字は昇順、件数と日時は降順から始める。 */
+  function nextSort(current, key) {
+    if (current && current.key === key) return { key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
+    const column = LIST_COLUMNS.find(c => c.key === key);
+    return { key, dir: column && column.type === 'text' ? 'asc' : 'desc' };
+  }
+
+  function sortValue(ws, key) {
+    if (key === 'name') return ws.name || '';
+    if (key === 'prefix') return ws.prefix || '';
+    if (key === 'category') return (ws.categories && ws.categories[0] && ws.categories[0].name) || '';
+    if (key === 'running') return ws.runningTotal || 0;
+    if (key === 'updated') return ws.updatedAt || '';
+    return (ws.counts && ws.counts[key]) || 0;
+  }
+
+  /** 値の無いもの(カテゴリなし・更新なし)は昇順/降順のどちらでも最後。同じ値は名前順。 */
+  function sortWorkspaces(list, sort) {
+    const { key, dir } = normalizeSort(sort);
+    const sign = dir === 'asc' ? 1 : -1;
+    const compareText = (a, b) => a.localeCompare(b, 'ja', { sensitivity: 'base', numeric: true });
+    return [...(list || [])].sort((a, b) => {
+      const x = sortValue(a, key);
+      const y = sortValue(b, key);
+      if ((x === '') !== (y === '')) return x === '' ? 1 : -1;
+      const diff = typeof x === 'number' ? x - y : compareText(x, y);
+      return diff !== 0 ? diff * sign : compareText(a.name, b.name);
+    });
+  }
+
+  /**
+   * @param {object[]} list
+   * @param {{text?: string, category?: string, days?: number|string}} [filter]
+   *   text: 名前・prefix・概要の部分一致 / category: そのカテゴリを使っている / days: 最終更新がN日以内(0は指定なし)
+   */
+  function filterWorkspaces(list, filter = {}, now = Date.now()) {
+    const fold = (value) => String(value || '').normalize('NFKC').toLowerCase();
+    const text = fold(filter.text).trim();
+    const days = Number(filter.days) || 0;
+    return (list || []).filter(ws => {
+      if (text && ![ws.name, ws.prefix, ws.summary].some(v => fold(v).includes(text))) return false;
+      if (filter.category && !(ws.categories || []).some(c => c.name === filter.category)) return false;
+      if (days > 0 && !(ws.updatedAt && now - Date.parse(ws.updatedAt) <= days * 86400 * 1000)) return false;
+      return true;
+    });
+  }
+
+  /** 絞り込みの選択肢: 一覧で使われているカテゴリ名(重複なし・名前順)。 */
+  function collectCategoryNames(list) {
+    const names = new Set();
+    for (const ws of list || []) for (const c of ws.categories || []) names.add(c.name);
+    return [...names].sort((a, b) => a.localeCompare(b, 'ja'));
+  }
+
+  function buildListHtml(list, sort, ctx = {}) {
+    const esc = ctx.escapeHtml || defaultEscape;
+    const categoryBadge = ctx.categoryBadge || ((name) => `<span class="tag-chip">${esc(name)}</span>`);
+    const now = ctx.now || Date.now();
+    const current = normalizeSort(sort);
+
+    const headHtml = LIST_COLUMNS.map(({ key, label, type }) => {
+      const active = current.key === key;
+      const ariaSort = active ? (current.dir === 'asc' ? 'ascending' : 'descending') : 'none';
+      const mark = active ? (current.dir === 'asc' ? '▲' : '▼') : '';
+      return `<th scope="col" class="home-col-${key}${type === 'number' ? ' is-number' : ''}" aria-sort="${ariaSort}">`
+        + `<button type="button" class="home-sort-btn" data-sort="${key}">${label}<span class="home-sort-mark" aria-hidden="true">${mark}</span></button></th>`;
+    }).join('');
+
+    const rowsHtml = sortWorkspaces(list, current).map(ws => {
+      const counts = STATUS_CHIPS.map(({ code }) => {
+        const n = (ws.counts && ws.counts[code]) || 0;
+        return `<td class="is-number home-count home-count-${code}${n === 0 ? ' is-zero' : ''}"><b>${n}</b></td>`;
+      }).join('');
+      const categories = (ws.categories || [])
+        .map(c => `<span class="home-cat">${categoryBadge(c.name, c.color, { small: true })}<span class="home-cat-count">${c.count}</span></span>`).join('');
+      const runningTitle = (ws.running || []).map(r => `${r.id} ${r.title}`).join('\n');
+      const running = ws.runningTotal
+        ? `<span class="home-list-running" title="${esc(runningTitle)}"><span class="running-spinner"></span>${esc(ws.runningTotal)}</span>`
+        : '';
+      return `<tr class="home-row" data-project="${esc(ws.name)}" tabindex="0" title="${esc(ws.summary || `${ws.name} のボードを開く`)}">`
+        + `<td class="home-col-pin"><button type="button" class="home-card-pin${ws.pinned ? ' is-pinned' : ''}" data-pin-file="${esc(ws.file)}" aria-pressed="${ws.pinned ? 'true' : 'false'}" title="${ws.pinned ? 'ピン留めを外す' : 'ピン留めする'}"><span class="material-icon icon-keep"></span></button></td>`
+        + `<td class="home-col-name"><span class="home-name-text">${esc(ws.name)}</span><span class="home-card-badge home-name-prefix">${esc(ws.prefix)}</span></td>`
+        + `<td class="home-col-prefix"><span class="home-card-badge">${esc(ws.prefix)}</span></td>`
+        + `<td class="home-col-category"><div class="home-card-cats">${categories}</div></td>`
+        + counts
+        + `<td class="is-number">${running}</td>`
+        + `<td class="home-col-updated" title="${esc(ws.updatedAt || '')}">${esc(formatRelativeTime(ws.updatedAt, now) || '更新なし')}</td>`
+        + `</tr>`;
+    }).join('');
+
+    return `<table class="home-table"><thead><tr><th scope="col" class="home-col-pin" aria-label="ピン留め"></th>${headHtml}</tr></thead>`
+      + `<tbody>${rowsHtml}</tbody></table>`
+      + (rowsHtml ? '' : `<p class="home-list-empty">条件に合うワークスペースはありません</p>`);
+  }
+
   // --- 戻る/進む(ブラウザの履歴)対応 (BT-500) ---
   // ホームとボードの切り替えは画面内の状態だけで行うため、切り替えのたびに履歴へ状態(表示モードとワークスペース)を積み、
   // 戻る/進むでその状態へ復元する。URLは変えない(?workspace=はVS Codeなどから開く時の指定のため)。
@@ -143,5 +256,8 @@
     return { mode: 'board', filter: state.filter };
   }
 
-  return { splitWorkspaces, formatRelativeTime, buildCardHtml, buildStatsHtml, makeNavState, isSameNavState, resolveNavState, STATUS_CHIPS };
+  return {
+    splitWorkspaces, formatRelativeTime, buildCardHtml, buildStatsHtml, makeNavState, isSameNavState, resolveNavState, STATUS_CHIPS,
+    normalizeSort, nextSort, sortWorkspaces, filterWorkspaces, collectCategoryNames, buildListHtml, LIST_COLUMNS,
+  };
 });

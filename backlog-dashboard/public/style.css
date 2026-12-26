@@ -9843,13 +9843,9 @@ body.is-home #board-lane-mode-btn {
 
 .home-logo {
   width: 100%;
-  max-width: 220px;
+  max-width: 180px; /* 画像の原寸。BT-512: テーマ色の土台は敷かない(青いロゴが黄色などのテーマで浮くため) */
   aspect-ratio: 1 / 1;
   object-fit: contain;
-  border-radius: 14px;
-  background: var(--brand);
-  padding: 18px;
-  box-sizing: border-box;
 }
 
 .home-title {
@@ -10186,6 +10182,62 @@ body.is-home #board-lane-mode-btn {
 
 .home-card-repo:hover { color: var(--accent); }
 
+/* BT-512: ワークスペース区画のカード/リスト切り替えと、リスト(表)表示 */
+.home-section[hidden] { display: none; }
+.home-section[hidden] + .home-section { margin-top: 0; }
+.home-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.home-section-head .home-section-title { margin: 0; }
+
+.home-list-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.home-list-filters[hidden] { display: none; }
+.home-list-filters input,
+.home-list-filters select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+}
+.home-list-filters input { flex: 1 1 220px; max-width: 320px; }
+
+.home-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.home-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.home-table th,
+.home-table td { padding: 6px 8px; text-align: left; white-space: nowrap; }
+.home-table th { background: var(--surface); font-weight: 600; }
+.home-table tbody tr { border-top: 1px solid var(--border); }
+.home-table .is-number { text-align: right; }
+.home-sort-btn { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
+.home-sort-btn:hover,
+.home-table th:not([aria-sort="none"]) .home-sort-btn { color: var(--accent); }
+.home-sort-mark { font-size: 0.6rem; min-width: 0.7rem; }
+.home-row { cursor: pointer; }
+.home-row:hover,
+.home-row:focus-visible { background: var(--card-hover); outline: none; }
+.home-row .home-card-pin { opacity: 0.35; }
+.home-row:hover .home-card-pin,
+.home-row:focus-within .home-card-pin,
+.home-row .home-card-pin.is-pinned { opacity: 1; }
+.home-table td.home-count { display: table-cell; border-radius: 0; background: transparent; }
+.home-table td.home-col-name { max-width: 240px; overflow: hidden; text-overflow: ellipsis; font-weight: 700; color: var(--accent); }
+.home-table td.home-col-category { white-space: normal; min-width: 130px; }
+.home-name-prefix { display: none; margin-left: 6px; font-weight: 400; }
+/* 表がはみ出す時の詰め方。app.jsのfitHomeTable()が、収まるまで順に足す */
+.home-table-wrap.fit-1 .home-table th,
+.home-table-wrap.fit-1 .home-table td { padding: 6px 4px; }
+.home-table-wrap.fit-2 .home-col-prefix { display: none; }
+.home-table-wrap.fit-2 .home-name-prefix { display: inline-block; }
+.home-table-wrap.fit-3 .home-table { font-size: 0.76rem; }
+.home-table-wrap.fit-3 .home-table td.home-col-category { min-width: 0; }
+.home-table-wrap.fit-3 .home-table td.home-col-name { max-width: 180px; white-space: normal; overflow-wrap: anywhere; }
+.home-table-wrap.fit-3 .home-name-prefix { display: table; margin-left: 0; }
+.home-table-wrap.fit-4 .home-col-category { display: none; }
+.home-list-running { display: inline-flex; align-items: center; gap: 5px; }
+.home-table td.home-col-updated { color: var(--text-muted); }
+.home-list-empty { margin: 0; padding: 16px; color: var(--text-muted); text-align: center; }
+
 /* さらに狭い時は、左ペインを上に回して横並びのコンパクトな帯にし、カードは幅が許す限り複数列のままにする
    BT-506: このブロックはHOME画面(.home-*)だけの設定。ブレークポイントは、左ペインを横に置いたまま
    カードが2列(最小290px×2+隙間12px)を保てなくなる幅(左ペイン232px+隙間24px+余白40px+スクロールバー込みで約905px)より
@@ -10201,7 +10253,7 @@ body.is-home #board-lane-mode-btn {
     column-gap: 14px;
     align-items: center;
   }
-  .home-logo { grid-area: logo; max-width: 64px; padding: 8px; }
+  .home-logo { grid-area: logo; max-width: 64px; }
   .home-title { grid-area: title; margin-top: 0; font-size: 1.15rem; }
   .home-version { grid-area: version; }
   .home-stats { grid-area: stats; margin-top: 8px; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; }
