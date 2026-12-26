@@ -10130,6 +10130,18 @@ function attachListChildren(card, epic, colMatch) {
   }
 }
 
+// BT-531: リストの子の行の右端に出す、目印(成果物・画像)と外部Issue番号。
+function buildListChildMarksHtml(child) {
+  const marks = [
+    (child.artifacts && child.artifacts.length > 0) ? '<span class="card-tag artifact-indicator" title="成果物あり"><span class="material-icon icon-attach-file"></span></span>' : '',
+    child.attachmentCount > 0 ? `<span class="card-tag attachment-indicator" title="画像 ${child.attachmentCount}枚"><span class="material-icon icon-image"></span>${child.attachmentCount}</span>` : '',
+    child.githubIssueNumber ? renderGithubIssueBadge(child.githubIssueNumber, child.githubIssueUrl) : '',
+    renderRedmineIssueBadge(child.externalLinks),
+    renderGitlabIssueBadge(child.externalLinks),
+  ].join('');
+  return marks ? `<span class="list-child-marks">${marks}</span>` : '';
+}
+
 // 列と同じステータスの子は通常色・太字、それ以外はグレー(is-other-status)にして、列とのずれが分かるようにする。
 // 子の行のクリックは、EPICの詳細(ミニボード)をその子ハイライト付きで開く(完了列の親EPICリンクと同じ)。
 // 子の行の右クリックは、その子のTIPを出す(BT-533)。
@@ -10142,7 +10154,7 @@ function buildListChildrenEl(epic, children, colMatch) {
     row.className = 'list-child' + (sameStatus ? '' : ' is-other-status') + (child.running ? ' is-running' : '');
     row.dataset.taskId = child.id;
     row.title = `${child.id} ${child.title}（${child.status || child.statusCode}）`;
-    row.innerHTML = `<span class="list-child-id">${child.running ? '<span class="running-spinner"></span>' : ''}${escapeHtml(child.id)}</span><span class="list-child-title">${escapeHtml(child.title)}</span>`;
+    row.innerHTML = `<span class="list-child-id">${child.running ? '<span class="running-spinner"></span>' : ''}${escapeHtml(child.id)}</span><span class="list-child-title">${escapeHtml(child.title)}</span>${buildListChildMarksHtml(child)}`;
     row.addEventListener('click', (ev) => {
       if (selectionMode) return; // 選択モード中はEPICカードの選択として扱う(バブリングさせる)
       ev.stopPropagation();

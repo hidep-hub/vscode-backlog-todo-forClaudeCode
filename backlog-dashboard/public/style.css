@@ -10528,7 +10528,7 @@ body.is-home #board-lane-mode-btn {
   overflow: hidden;
 }
 
-.column-list .card-meta > .card-tag:not(.due-badge),
+.column-list .card-meta > .card-tag:not(.due-badge, .github-issue-badge, .redmine-issue-badge, .gitlab-issue-badge, .attachment-indicator, .artifact-indicator),
 .column-list .card-meta .category-badge.tag-chip-dim,
 .column-list .card-comment,
 .column-list .card-actions,
@@ -10538,6 +10538,25 @@ body.is-home #board-lane-mode-btn {
 
 .column-list .card-tag.due-badge {
   white-space: nowrap;
+}
+
+/* BT-531: 外部Issue番号は行の右端に揃え、列が狭くても縮めない */
+.column-list .card-meta > :is(.github-issue-badge, .redmine-issue-badge, .gitlab-issue-badge) {
+  order: 1;
+}
+
+.column-list .card-meta > :is(.github-issue-badge, .redmine-issue-badge, .gitlab-issue-badge, .attachment-indicator, .artifact-indicator),
+.column-list .list-child-marks,
+.column-list .list-child-marks > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.column-list .list-child-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 400;
 }
 
 .column-list .card-meta .category-badge.tag-chip-sm {
@@ -10684,7 +10703,16 @@ body.is-home #board-lane-mode-btn {
 
 /* 列が狭い時(2列表示の狭い幅・3列の横並び維持など)は、カテゴリを隠してタイトルの幅を確保する */
 @container (max-width: 250px) {
-  .column-list .card-meta .category-badge {
+  .column-list .card-meta .category-badge,
+  .column-list .card-meta > :is(.attachment-indicator, .artifact-indicator),
+  .column-list .list-child-marks > :is(.attachment-indicator, .artifact-indicator) {
+    display: none;
+  }
+}
+
+/* BT-531: Issue番号がある行は、もう少し広い幅からカテゴリを隠してタイトルの幅を残す */
+@container (max-width: 340px) {
+  .column-list .card-meta:has(.github-issue-badge, .redmine-issue-badge, .gitlab-issue-badge) .category-badge {
     display: none;
   }
 }
