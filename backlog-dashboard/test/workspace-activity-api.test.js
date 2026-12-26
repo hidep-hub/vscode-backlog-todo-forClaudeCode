@@ -103,7 +103,7 @@ test('BM-184: API validates scope, returns compact daily counts, and stays respo
       await new Promise(resolve => setTimeout(resolve, 100));
       if (attempt === 59) throw new Error('test server did not start');
     }
-    assert.equal(health.apiVersion, '2.43.0');
+    assert.equal(health.apiVersion, '2.44.0');
 
     const startedAt = performance.now();
     const [allResponse, healthResponse] = await Promise.all([

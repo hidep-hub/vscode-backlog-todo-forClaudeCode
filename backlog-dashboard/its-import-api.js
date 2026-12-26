@@ -10,11 +10,12 @@
 //          ※assignee/version/description はRedmineのみ(BM-099)。GitLabはassignee/versionが常にnull(descriptionはBT-422で対応)。
 //          ※BM-158: 1チケット:nタスクを許可したため、紐付いているタスクは importedTaskIds(配列、作成順)で返す。
 //            importedTaskId は互換のため先頭の1件(無ければnull)。
-//   POST /api/its-import {prefix, source, keys:[...]}
+//   POST /api/its-import {prefix, source, keys:[...], statuses?:{key: todo|ready|do|done}}
 //     -> { ok, added, skipped, errors }
 //
-// BM-069方針: 外部への書き戻しはしない(読み取り専用)。取り込む項目は件名・説明・開始日・期日、
-// ステータスはtodo固定。Redmineは取得した一覧の中だけparent.idで階層化する(方針D)。GitLabは
+// BM-069方針: 外部への書き戻しはしない(読み取り専用)。取り込む項目は件名・説明・開始日・期日。
+// ステータスはstatusesで指定でき、省略時はtodo(BT-511)。doneは外部のクローズ日時を完了日にする。
+// プレビューには紐付いているタスクの実効ステータス importedTasks:[{id,status}] も付く。Redmineは取得した一覧の中だけparent.idで階層化する(方針D)。GitLabは
 // 階層化しない(方針F)。1回の読み込みは最大500件(100件x5ページ、決定事項4)。取り込みは選んだ
 // チケットだけをID指定で取り直す(全件再取得はしない)。
 
@@ -22,6 +23,7 @@ const redmineClient = require('./redmine-client');
 const gitlabClient = require('./gitlab-client');
 const itsCredentials = require('./its-credentials');
 const externalLinksRepo = require('./db/external-links-repo');
+const importStatus = require('./db/import-status');
 
 const SOURCES = ['redmine', 'gitlab'];
 const BATCH_SIZE = 500;
@@ -124,6 +126,11 @@ function createItsImportApi({ config, credentialsPath, getDb, tasksRepo, readReq
     return { project, conn };
   }
 
+  function attachImportedTasks(issues) {
+    const db = getDb();
+    for (const issue of issues) issue.importedTasks = importStatus.describeLinkedTasks(db, issue.importedTaskIds);
+  }
+
   async function handleMeta(req, res, url) {
     const prefix = url.searchParams.get('prefix');
     const source = url.searchParams.get('source');
@@ -168,6 +175,7 @@ function createItsImportApi({ config, credentialsPath, getDb, tasksRepo, readReq
           host: conn.host, closedStatusIds, importedMap, childKeys: childrenByParentKey.get(String(issue.id)),
         }));
         const nextOffset = offset + batch.issues.length < batch.totalCount ? offset + batch.issues.length : null;
+        attachImportedTasks(issues);
         sendJson(res, 200, { issues, total: batch.totalCount, nextOffset });
       } catch (e) {
         sendJson(res, 502, { error: `Redmine API error: ${e.message}` });
@@ -187,6 +195,7 @@ function createItsImportApi({ config, credentialsPath, getDb, tasksRepo, readReq
       // その場合は「全件数不明」として扱い、続きの有無はhasMoreで判定する(件数比較ではなく)。
       const total = batch.totalCount;
       const nextOffset = batch.hasMore ? offset + batch.issues.length : null;
+      attachImportedTasks(issues);
       sendJson(res, 200, { issues, total, nextOffset });
     } catch (e) {
       sendJson(res, 502, { error: `GitLab API error: ${e.message}` });
@@ -198,14 +207,21 @@ function createItsImportApi({ config, credentialsPath, getDb, tasksRepo, readReq
     if (!prefix) return sendJson(res, 400, { error: 'prefix is required' });
     if (!SOURCES.includes(source)) return sendJson(res, 400, { error: `source must be one of: ${SOURCES.join(', ')}` });
     if (!Array.isArray(keys) || keys.length === 0) return sendJson(res, 400, { error: 'keys must be a non-empty array' });
+    const statuses = importStatus.parseStatuses(body.statuses);
+    if (statuses.error) return sendJson(res, 400, { error: statuses.error });
     const resolved = resolveConnection(prefix, source);
     if (resolved.error) return sendJson(res, resolved.error.status, resolved.error.body);
     const { project, conn } = resolved;
 
     if (source === 'redmine') {
       let fetchedIssues;
+      let closedStatusIds = new Set();
       try {
         fetchedIssues = await redmineClient.fetchIssuesByIds(conn.host, conn.token, keys);
+        // closed_onは再オープン後も残るため、今もclose済みのチケットだけ完了日に使う
+        if ([...statuses.map.values()].includes('done')) {
+          closedStatusIds = await redmineClient.fetchClosedStatusIds(conn.host, conn.token);
+        }
       } catch (e) {
         return sendJson(res, 502, { error: `Redmine API error: ${e.message}` });
       }
@@ -224,10 +240,12 @@ function createItsImportApi({ config, credentialsPath, getDb, tasksRepo, readReq
         const key = String(issue.id);
         if (existingMap.has(key)) { skipped++; return null; }
         try {
+          const status = statuses.map.get(key) || 'todo';
           const created = tasksRepo.create(db, {
             workspace: project.file,
             title: issue.subject,
-            status: 'todo',
+            status,
+            completedAt: status === 'done' && closedStatusIds.has(issue.status.id) ? importStatus.toCompletedAt(issue.closed_on) : null,
             description: issue.description || '',
             startDate: issue.start_date || null,
             dueDate: issue.due_date || null,
@@ -284,10 +302,12 @@ function createItsImportApi({ config, credentialsPath, getDb, tasksRepo, readReq
       const key = String(issue.iid);
       if (existingMap.has(key)) { skipped++; continue; }
       try {
+        const status = statuses.map.get(key) || 'todo';
         tasksRepo.create(db, {
           workspace: project.file,
           title: issue.title,
-          status: 'todo',
+          status,
+          completedAt: status === 'done' && issue.state === 'closed' ? importStatus.toCompletedAt(issue.closed_at) : null,
           description: issue.description || '',
           startDate: null,
           dueDate: issue.due_date || null,

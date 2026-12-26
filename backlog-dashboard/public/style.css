@@ -3510,8 +3510,31 @@ body {
   font-size: 0.78rem;
 }
 
-.import-row-imported {
-  opacity: 0.6;
+/* BT-511: 取り込み済みでbacklogがDONEの行はグレーにする */
+.import-row.import-row-done {
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  color: var(--text-muted);
+}
+
+.import-row-done .import-title-link svg {
+  opacity: 0.5;
+}
+
+.import-flag {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.import-flag.is-new {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.import-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .import-cell {
@@ -3602,9 +3625,74 @@ body {
   color: var(--text);
 }
 
-.card-tag.github-issue-closed {
-  color: var(--text-muted);
-  text-decoration: line-through;
+/* BT-511: 外部ステータス(open系/closed系)とbacklogステータスの色分け */
+:root,
+[data-theme="dark"] {
+  --st-todo: #c39bff;
+  --st-ready: #6cb6ff;
+  --st-do: #ffab57;
+  --st-done: #a0a7b4;
+  --ext-open: #6fd08c;
+  --ext-closed: #a0a7b4;
+}
+
+[data-theme="light"] {
+  --st-todo: #7442c8;
+  --st-ready: #0b66c3;
+  --st-do: #a8520a;
+  --st-done: #596270;
+  --ext-open: #1a7f37;
+  --ext-closed: #596270;
+}
+
+@media (prefers-color-scheme: light) {
+  [data-theme="system"] {
+    --st-todo: #7442c8;
+    --st-ready: #0b66c3;
+    --st-do: #a8520a;
+    --st-done: #596270;
+    --ext-open: #1a7f37;
+    --ext-closed: #596270;
+  }
+}
+
+.st-todo { --st-color: var(--st-todo); }
+.st-ready { --st-color: var(--st-ready); }
+.st-do { --st-color: var(--st-do); }
+.st-done { --st-color: var(--st-done); }
+.import-ext-state.is-open { --st-color: var(--ext-open); }
+.import-ext-state.is-closed { --st-color: var(--ext-closed); }
+
+.card-tag.import-status-tag,
+.card-tag.import-ext-state,
+.import-status-select {
+  color: var(--st-color);
+  background: color-mix(in srgb, var(--st-color) 14%, transparent);
+  font-weight: 600;
+}
+
+.import-status-select {
+  border: 1px solid color-mix(in srgb, var(--st-color) 50%, transparent);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  padding: 1px 4px;
+  cursor: pointer;
+}
+
+.import-status-select option,
+.import-bulk-status option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.import-bulk-status {
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.75rem;
+  padding: 4px 6px;
 }
 
 .github-import-footer {
@@ -3649,11 +3737,6 @@ body {
 #gitlab-import-execute-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-}
-
-.card-tag.github-issue-imported {
-  color: var(--tag-project-fg);
-  background: var(--tag-project-bg);
 }
 
 /* --- Redmineチケット取り込みタブ (BM-073) --- */
@@ -10705,3 +10788,27 @@ textarea.image-uploading { cursor: progress; opacity: 0.7; }
   background: var(--surface);
 }
 .image-lightbox-caption { color: #fff; font-size: 0.8rem; opacity: 0.85; }
+
+/* BT-520: 取り込んだタスクのNEWマークとハイライト */
+.import-new-mark {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+
+.card.card-import-flash,
+.list-child.card-import-flash {
+  animation: import-flash 1s ease-in-out 4;
+}
+
+@keyframes import-flash {
+  0%, 100% { outline: 2px solid transparent; outline-offset: 1px; }
+  50% { outline: 3px solid var(--accent); outline-offset: 1px; box-shadow: 0 0 14px var(--accent); }
+}

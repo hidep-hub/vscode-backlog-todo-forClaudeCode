@@ -52,6 +52,17 @@ https.request = function (options, callback) {
     }) + '\\n');
     const m = /\\/issues\\/(\\d+)$/.exec(options.path);
     let body = {};
+    if (options.method === 'GET' && options.path.startsWith('/repos/owner/repo/issues?')) {
+      // BT-519: 1ページ目は100件(PR99件+issue101)。2ページ目に101の重複と102を返す
+      const all = [
+        ...Array.from({ length: 99 }, (_, i) => ({ number: 1000 + i, pull_request: {} })),
+        { number: 101, title: 'epic', body: '- [ ] #102', state: 'open', html_url: 'https://github.com/owner/repo/issues/101' },
+        { number: 101, title: 'epic', body: '- [ ] #102', state: 'open', html_url: 'https://github.com/owner/repo/issues/101' },
+        { number: 102, title: 'child', body: '', state: 'closed', closed_at: '2026-10-05T03:00:00Z', html_url: 'https://github.com/owner/repo/issues/102' },
+      ];
+      const page = Number(/[?&]page=(\\d+)/.exec(options.path)[1]);
+      body = all.slice((page - 1) * 100, page * 100);
+    }
     if (options.method === 'GET' && m) body = { number: Number(m[1]), html_url: 'https://github.com/owner/repo/issues/' + m[1] };
     const res = new EventEmitter();
     res.statusCode = options.method === 'POST' ? 201 : 200;
@@ -199,6 +210,18 @@ test('GitHub issue shared by several tasks: link asks first, and the issue close
     assert.equal((await post(baseUrl, '/api/update-status', { taskId: taskD, newStatus: 'done' })).body.ok, true);
     const patchD = await waitFor(() => callsFor('PATCH', 11)[0], 'close when the only other linked task was deleted');
     assert.deepEqual(patchD.body, { state: 'closed' });
+    // --- BT-511: 取り込み時のステータス指定(子issueを含む)と、プレビューのbacklogステータス ---
+    assert.equal((await post(baseUrl, '/api/github-fetch-issues', { prefix: 'TS', issueNumbers: ['101'], statuses: { 101: 'x' } })).status, 400);
+    const fetched = await post(baseUrl, '/api/github-fetch-issues', { prefix: 'TS', issueNumbers: ['101'], statuses: { 101: 'ready', 102: 'done' } });
+    assert.equal(fetched.body.added, 2, JSON.stringify(fetched.body));
+    const preview = (await get(baseUrl, '/api/github-preview-issues?prefix=TS')).body.issues;
+    assert.deepEqual(preview.map((i) => i.number), [101, 102]); // 2ページ目まで取得し、重複は除く
+    const [epicLink] = preview.find((i) => i.number === 101).importedTasks;
+    const [childLink] = preview.find((i) => i.number === 102).importedTasks;
+    assert.equal(epicLink.status, 'done'); // EPICは実効ステータス(子が全部done)
+    assert.equal((await get(baseUrl, `/api/task/${epicLink.id}`)).body.statusCode, 'done');
+    assert.equal(childLink.status, 'done');
+    assert.equal((await get(baseUrl, `/api/task/${childLink.id}`)).body.completedDate, '2026-10-05');
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill();
