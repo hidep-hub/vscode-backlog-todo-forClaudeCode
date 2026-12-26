@@ -3747,7 +3747,9 @@ headerSearchInput.addEventListener('keydown', (e) => {
   e.preventDefault();
   openSearchModal(headerSearchInput.value);
 });
-planBtn.addEventListener('click', openPlanBoard);
+planBtn.addEventListener('click', () => openPlanBoard('week'));
+document.getElementById('gantt-btn').addEventListener('click', () => openPlanBoard('gantt'));
+document.getElementById('weekly-report-btn').addEventListener('click', () => openActivityView('weekly'));
 
 // ショートカット: "/" または Ctrl+K（Mac: Cmd+K）で検索ダイアログを開く
 document.addEventListener('keydown', (e) => {
@@ -7802,7 +7804,12 @@ function categoryBadgeHtml(name, opts) {
   return categoryLogic.buildCategoryBadgeHtml(name, name ? planCategoryColors.get(name) : '', opts);
 }
 
-function openPlanBoard() {
+// BT-540: mode('week'|'gantt')はヘッダーのどのボタンから開いたか
+function openPlanBoard(mode) {
+  if (mode) {
+    planViewMode = mode;
+    try { localStorage.setItem('planViewMode', mode); } catch { /* 無視 */ }
+  }
   planFullBoardStale = true; // 開くたびに全量boardを取り直す(BT-499)
   const overlay = getOrCreatePlanBoardModal();
   planRefreshCategoryColors();

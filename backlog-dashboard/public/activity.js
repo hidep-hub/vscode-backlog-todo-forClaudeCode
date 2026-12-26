@@ -444,8 +444,10 @@ function getOrCreateActivityModal() {
   return activityModalEl;
 }
 
-function openActivityView() {
+// BT-540: viewModeはヘッダーの週報ボタンから'weekly'を渡す。省略時は前回の表示形式(週報は記憶しない)
+function openActivityView(viewMode) {
   const modal = getOrCreateActivityModal();
+  activityViewMode = viewMode || localStorage.getItem('activityViewMode') || 'timeline';
   activityTypeFilter = 'all';
   activityProjectFilter = currentFilter || '';
   activityDateFrom = '';
@@ -463,6 +465,9 @@ function openActivityView() {
   modal.classList.add('modal-visible');
   loadActivityTags();
   loadActivity(false);
+  // 週報は履歴データを使わないので、取得を待たずに表示する
+  renderActivityControls();
+  renderActivityBody();
 }
 
 function closeActivityView() {
@@ -1279,4 +1284,4 @@ function renderActivityComposition(container, events) {
   `;
 }
 
-document.getElementById('activity-btn').addEventListener('click', openActivityView);
+document.getElementById('activity-btn').addEventListener('click', () => openActivityView());
