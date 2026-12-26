@@ -10621,6 +10621,27 @@ body.is-home #board-lane-mode-btn {
   background: color-mix(in srgb, var(--accent) 22%, var(--card));
 }
 
+/* BT-522: EPICの子の開閉ボタン */
+.column-list .list-epic-toggle {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.column-list .list-epic-toggle:hover,
+.column-list .list-epic-toggle:focus-visible {
+  color: var(--text);
+  background: var(--bg);
+}
+
 /* 列と違うステータスの子は、グレーで通常の太さにして目立たせない */
 .column-list .list-child.is-other-status {
   border-left-color: var(--border);
@@ -10797,7 +10818,7 @@ textarea.image-uploading { cursor: progress; opacity: 0.7; }
 }
 .image-lightbox-caption { color: #fff; font-size: 0.8rem; opacity: 0.85; }
 
-/* BT-520: 取り込んだタスクのNEWマークとハイライト */
+/* BT-520: 取り込んだタスクのNEWマーク */
 .import-new-mark {
   display: inline-block;
   margin-right: 4px;
@@ -10811,12 +10832,13 @@ textarea.image-uploading { cursor: progress; opacity: 0.7; }
   vertical-align: middle;
 }
 
-.card.card-import-flash,
-.list-child.card-import-flash {
-  animation: import-flash 1s ease-in-out 4;
+/* BT-532: 追加・取り込み・子の位置案内で使う共通のハイライト(card-flash.js) */
+.card.card-flash,
+.list-child.card-flash {
+  animation: card-flash 1s ease-in-out 4;
 }
 
-@keyframes import-flash {
+@keyframes card-flash {
   0%, 100% { outline: 2px solid transparent; outline-offset: 1px; }
   50% { outline: 3px solid var(--accent); outline-offset: 1px; box-shadow: 0 0 14px var(--accent); }
 }

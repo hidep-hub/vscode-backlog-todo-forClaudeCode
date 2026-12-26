@@ -1219,10 +1219,24 @@ function closeGithubImportModal() {
 // --- BT-520: 取り込んだタスクをボードで見失わないためのハイライトとNEWマーク(このブラウザだけに保存) ---
 const IMPORT_NEW_KEY = 'importNewMarks';
 const IMPORT_NEW_TTL_MS = 24 * 60 * 60 * 1000;
-const IMPORT_FLASH_MS = 4000;
 let importNewMarks = loadImportNewMarks(); // { taskId: 取り込んだ時刻(ms) }
 const importFlashPending = new Set(); // ダイアログを閉じた時にハイライトするタスクID
-const importFlashIds = new Set(); // ハイライト中(この間の再描画でも付け直す)
+// BT-532: カードを数秒光らせる共通部品(追加・取り込み・子の位置案内)
+const cardFlash = cardFlashLogic.createCardFlash({
+  doc: document,
+  parentOf: (taskId) => findParentEpicOfChildId(taskId)?.id || null,
+  nextFrame: (fn) => setTimeout(fn, 50), // スクロール位置の書き戻しが終わってから光らせる
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+});
+// BT-522: リスト表示で子を畳んでいるEPIC
+const collapsedListEpics = listEpicLogic.loadCollapsed(localStorage);
+
+// 追加したタスクをボードで光らせる。表示件数の上限で隠れないよう、描き直してから光らせる
+function flashAddedTask(taskId) {
+  if (!taskId) return;
+  cardFlash.start([taskId]);
+  if (viewMode === 'board' && lastBoardData) renderBoard(lastBoardData);
+}
 
 function loadImportNewMarks() {
   try {
@@ -1256,7 +1270,6 @@ function markImportedTasks(issues, keys, keyOf) {
 
 // カード(または子の行)にNEWマークとハイライトを付ける
 function decorateImportedCard(el, taskId) {
-  if (importFlashIds.has(taskId)) el.classList.add('card-import-flash');
   if (!isNewImport(taskId)) return;
   const title = el.querySelector('.card-title, .list-child-title');
   if (title) title.insertAdjacentHTML('afterbegin', `<span class="import-new-mark" data-new-id="${escapeHtml(taskId)}">NEW</span>`);
@@ -1274,14 +1287,7 @@ function flashImportedCards() {
   if (importFlashPending.size === 0) return;
   const ids = [...importFlashPending];
   importFlashPending.clear();
-  ids.forEach((id) => importFlashIds.add(id));
-  const cards = ids.flatMap((id) => [...boardEl.querySelectorAll(`[data-task-id="${CSS.escape(id)}"]:is(.card, .list-child)`)]);
-  cards.forEach((el) => el.classList.add('card-import-flash'));
-  if (cards[0]) cards[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
-  setTimeout(() => {
-    ids.forEach((id) => importFlashIds.delete(id));
-    document.querySelectorAll('.card-import-flash').forEach((el) => el.classList.remove('card-import-flash'));
-  }, IMPORT_FLASH_MS);
+  cardFlash.start(ids);
 }
 
 // BM-073: GitHub/Redmineタブの表示切り替え。パネルのhidden属性とタブのactiveクラスだけを操作し、
@@ -4463,7 +4469,7 @@ function renderBoard(data) {
     let hiddenCount = 0;
     if (currentLimit && totalBeforeLimit > currentLimit && !(isCompact && isExpanded) && !doneTodayActive) {
       // BT-520: 取り込んだばかりのタスクは、表示件数の上限を超えていても出す
-      items = items.slice(0, currentLimit).concat(items.slice(currentLimit).filter(item => isNewImport(item.id)));
+      items = items.slice(0, currentLimit).concat(items.slice(currentLimit).filter(item => isNewImport(item.id) || cardFlash.has(item.id)));
       hiddenCount = totalBeforeLimit - items.length;
     }
 
@@ -4651,11 +4657,7 @@ function renderBoard(data) {
 
       // BT-516: リスト表示のEPICは、配下の子を全件、枠の中にインデントして並べる
       if (isListView && isEpic) {
-        const childrenEl = buildListChildrenEl(item, col.match);
-        if (childrenEl) {
-          card.classList.add('has-list-children');
-          card.appendChild(childrenEl);
-        }
+        attachListChildren(card, item, col.match);
       }
 
       // 親Epicリンクのクリック（BT-201）: カード自体のクリック（子タスク詳細を開く）とは独立させ、
@@ -5021,6 +5023,7 @@ function renderBoard(data) {
 
   updateSelectionBar();
   refreshOpenTaskMarks(); // BM-154: ボードを作り直したので、開いているタスクの印を付け直す
+  cardFlash.schedule(); // BT-532: 作り直したカードにハイライトを付け直す
   if (boardScrollTop > 0) {
     // BM-153: .board自体のスクロール位置を書き戻す（列のscrollTopと同じく、webview向けにrAF2段の保険つき）
     boardEl.scrollTop = boardScrollTop;
@@ -10091,22 +10094,46 @@ function buildMiniBoard(epic) {
   if (pendingHighlightChildId) {
     const targetId = pendingHighlightChildId;
     pendingHighlightChildId = null;
-    const targetCard = container.querySelector(`[data-task-id="${CSS.escape(targetId)}"]`);
-    if (targetCard) {
-      targetCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      targetCard.classList.add('card-highlight-pulse');
-      setTimeout(() => targetCard.classList.remove('card-highlight-pulse'), 2000);
-    }
+    // BT-533: この直後に説明文の取得でミニボードが作り直されても消えないよう、共通部品で光らせる
+    cardFlash.start([targetId]);
   }
+  cardFlash.schedule(); // BT-532: 作り直したカードにハイライトを付け直す
   refreshOpenTaskMarks(); // BM-154: ミニボードを作り直したので、開いている子の印を付け直す
 }
 
-// BT-516: リスト表示のEPIC枠の中に並べる子の行を作る。
+// BT-516: リスト表示のEPIC枠の中に、子の行を並べる。
+// BT-534: 並べるのは未完了の子だけ。BT-522: EPICごとに開閉できる。
+function attachListChildren(card, epic, colMatch) {
+  const open = listEpicLogic.openChildren(epic.children);
+  if (open.length === 0) return;
+  card.classList.add('has-list-children');
+  // 追加・取り込み直後の子を光らせている間は、畳んでいても開いて見せる
+  const collapsed = collapsedListEpics.has(epic.id) && !open.some((child) => cardFlash.has(child.id));
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'list-epic-toggle';
+  toggle.textContent = collapsed ? '▸' : '▾';
+  toggle.title = collapsed ? `子タスクを開く(${open.length}件)` : '子タスクを畳む';
+  toggle.setAttribute('aria-label', toggle.title);
+  toggle.setAttribute('aria-expanded', String(!collapsed));
+  toggle.addEventListener('click', (ev) => {
+    ev.stopPropagation(); // EPICの詳細は開かない
+    listEpicLogic.toggleCollapsed(localStorage, collapsedListEpics, epic.id);
+    renderBoard(lastBoardData);
+  });
+  card.prepend(toggle);
+  if (!collapsed) {
+    card.appendChild(buildListChildrenEl(epic, open, colMatch));
+  } else if (open.some((child) => child.running) && !epic.running) {
+    // 畳んでいても、実行中の子があることは分かるようにする
+    toggle.insertAdjacentHTML('afterend', '<span class="running-spinner" title="実行中の子タスクあり"></span>');
+  }
+}
+
 // 列と同じステータスの子は通常色・太字、それ以外はグレー(is-other-status)にして、列とのずれが分かるようにする。
 // 子の行のクリックは、EPICの詳細(ミニボード)をその子ハイライト付きで開く(完了列の親EPICリンクと同じ)。
-function buildListChildrenEl(epic, colMatch) {
-  const children = Array.isArray(epic.children) ? epic.children : [];
-  if (children.length === 0) return null;
+// 子の行の右クリックは、その子のTIPを出す(BT-533)。
+function buildListChildrenEl(epic, children, colMatch) {
   const wrap = document.createElement('div');
   wrap.className = 'list-children';
   for (const child of children) {
@@ -10123,6 +10150,7 @@ function buildListChildrenEl(epic, colMatch) {
       pendingHighlightChildId = child.id;
       openCardDetail(epic);
     });
+    setupTaskQuickTip(row, { ...child, project: epic.project });
     decorateImportedCard(row, child.id); // BT-520
     wrap.appendChild(row);
   }
@@ -11184,6 +11212,7 @@ async function submitNewParent(title) {
       return;
     }
     await confirmAttach(data.id);
+    flashAddedTask(data.id); // BT-532
   } catch (e) {
     console.error('[attach] Network error:', e);
   }
@@ -11677,6 +11706,7 @@ async function submitAddTask() {
       // (閉じる前に済ませる。フォームを開き直すと仮画像を捨てるため)
       if (created.id) await finalizePendingImages(form.querySelector('#add-task-description'), created.id, description);
       closeAddForm();
+      flashAddedTask(created.id); // BT-532
     } else {
       const err = await resp.json();
       console.error('[add-task] Failed:', err.error);
