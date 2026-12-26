@@ -111,3 +111,47 @@ test('resolveNavState: 本アプリの状態だけを復元し、存在しない
   assert.equal(homeLogic.resolveNavState({ foo: 1 }, projects), null, '他のコードが積んだ状態は無視');
   assert.equal(homeLogic.resolveNavState({ bt: 'nav', mode: 'board', filter: 1 }, projects), null, '壊れた状態');
 });
+
+// BT-512: リスト(表)表示の並び順・絞り込み・行HTML
+const listFixtures = () => [
+  ws('beta', '2026-12-10T00:00:00Z', { summary: '社内ツール', counts: { do: 1, ready: 0, todo: 2, done: 3 }, categories: [{ name: '調査', count: 1 }] }),
+  ws('alpha', '2026-12-25T00:00:00Z', { counts: { do: 0, ready: 0, todo: 9, done: 0 }, categories: [{ name: '機能追加', count: 2 }] }),
+  ws('gamma', null),
+];
+const files = (list) => list.map(w => w.file);
+
+test('sortWorkspaces: 既定は最終更新の新しい順。値の無いものは昇順でも最後', () => {
+  assert.deepEqual(files(homeLogic.sortWorkspaces(listFixtures())), ['alpha', 'beta', 'gamma']);
+  assert.deepEqual(files(homeLogic.sortWorkspaces(listFixtures(), { key: 'updated', dir: 'asc' })), ['beta', 'alpha', 'gamma']);
+  assert.deepEqual(files(homeLogic.sortWorkspaces(listFixtures(), { key: 'todo', dir: 'desc' })), ['alpha', 'beta', 'gamma']);
+  assert.deepEqual(files(homeLogic.sortWorkspaces(listFixtures(), { key: 'name', dir: 'desc' })), ['gamma', 'beta', 'alpha']);
+});
+
+test('nextSort / normalizeSort: 同じ列は反転、不正な保存値は既定に戻す', () => {
+  assert.deepEqual(homeLogic.nextSort({ key: 'name', dir: 'asc' }, 'name'), { key: 'name', dir: 'desc' });
+  assert.deepEqual(homeLogic.nextSort({ key: 'name', dir: 'asc' }, 'done'), { key: 'done', dir: 'desc' });
+  assert.deepEqual(homeLogic.nextSort({ key: 'done', dir: 'desc' }, 'prefix'), { key: 'prefix', dir: 'asc' });
+  assert.deepEqual(homeLogic.normalizeSort({ key: 'x', dir: 'asc' }), { key: 'updated', dir: 'desc' });
+});
+
+test('filterWorkspaces: 名前・prefix・概要(全角半角を無視)、カテゴリ、最終更新の日数', () => {
+  const now = Date.parse('2026-12-26T00:00:00Z');
+  const run = (filter) => files(homeLogic.filterWorkspaces(listFixtures(), filter, now));
+  assert.deepEqual(run({}), ['beta', 'alpha', 'gamma']);
+  assert.deepEqual(run({ text: 'ＡＬ' }), ['alpha']);
+  assert.deepEqual(run({ text: '社内' }), ['beta']);
+  assert.deepEqual(run({ category: '機能追加' }), ['alpha']);
+  assert.deepEqual(run({ days: 7 }), ['alpha']);
+  assert.deepEqual(run({ days: 30 }), ['beta', 'alpha']);
+  assert.deepEqual(homeLogic.collectCategoryNames(listFixtures()).sort(), ['機能追加', '調査'].sort());
+});
+
+test('buildListHtml: 行・並び順の表示・エスケープ・0件の案内', () => {
+  const html = homeLogic.buildListHtml([ws('a', null, { name: 'A<b>' })], { key: 'name', dir: 'asc' });
+  assert.match(html, /data-project="A&lt;b&gt;"/);
+  assert.match(html, /home-col-name" aria-sort="ascending"/);
+  assert.match(html, /data-pin-file="a" aria-pressed="false"/);
+  const pinned = homeLogic.buildListHtml([ws('p', null, { pinned: true })], null);
+  assert.match(pinned, /home-card-pin is-pinned" data-pin-file="p" aria-pressed="true"/, 'ピン留めも一覧に出し、状態を示す');
+  assert.match(homeLogic.buildListHtml([], null), /条件に合うワークスペースはありません/);
+});

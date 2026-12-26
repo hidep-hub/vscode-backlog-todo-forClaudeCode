@@ -492,6 +492,10 @@ function systemMode() {
 }
 
 function effectiveTheme(settings) {
+  // BT-512: ホーム画面は専用テーマを持てる。表示中だけ適用し、未設定なら全体のテーマ。
+  if (viewMode === 'home' && settings.homeThemeEnabled && settings.homeTheme) {
+    return { selection: 'home', ...settings.homeTheme };
+  }
   const workspace = activeWorkspace();
   if (workspace && settings.workspaceThemeEnabled[workspace] && settings.workspaceThemes[workspace]) {
     return { selection: 'workspace', ...settings.workspaceThemes[workspace] };
@@ -519,27 +523,43 @@ function syncThemeOptions(settings, effective) {
     }
     if ((!workspace || effective.selection !== 'workspace') && workspaceApplied) workspaceApplied.remove();
     if (!workspace && workspaceAction) workspaceAction.remove();
-    select.value = effective.selection === 'workspace' ? 'workspace-applied' : effective.selection;
+    // BT-512: ホーム表示中は「HOME を設定…」を出す
+    const isHome = viewMode === 'home';
+    const homeAction = select.querySelector('option[value="home"]');
+    const homeApplied = select.querySelector('option[value="home-applied"]');
+    if (isHome && !homeAction) select.appendChild(new Option('HOME を設定…', 'home'));
+    if (effective.selection === 'home' && !homeApplied) select.appendChild(new Option('HOME（適用中）', 'home-applied'));
+    if (effective.selection !== 'home' && homeApplied) homeApplied.remove();
+    if (!isHome && homeAction) homeAction.remove();
+    select.value = effective.selection === 'workspace' ? 'workspace-applied'
+      : effective.selection === 'home' ? 'home-applied' : effective.selection;
   }
 }
 
 function applySettings() {
   const settings = normalizedSettings();
   const effective = effectiveTheme(settings);
-  applyPalette(effective);
+  // BT-512: ホーム表示中はoverviewの更新のたびにここを通るため、設定パネルのプレビューを上書きしない
+  const preview = workspaceThemeDraft && workspaceThemeDraft.workspace === HOME_VALUE && workspaceThemeDraft.preview;
+  applyPalette(preview ? workspaceThemeDraft.theme : effective);
   syncThemeOptions(settings, effective);
-  renderWorkspaceThemeSettings(settings, settingsWorkspace);
+  renderWorkspaceThemeSettings(settings, settingsThemeTarget());
 }
 
 function selectTheme(selection) {
   const settings = normalizedSettings();
   const workspace = activeWorkspace();
+  if (selection === 'home') {
+    openSettingsPanel(HOME_VALUE);
+    return;
+  }
   if (selection === 'workspace') {
     if (!workspace) return;
     openSettingsPanel(workspace);
     return;
   }
   settings.theme = selection;
+  if (viewMode === 'home') settings.homeThemeEnabled = false;
   if (workspace) settings.workspaceThemeEnabled[workspace] = false;
   saveSettings(settings);
   applySettings();
@@ -548,9 +568,13 @@ function selectTheme(selection) {
 function renderWorkspaceThemeSettings(settings, workspace) {
   if (!workspace) { workspaceThemeSettingsEl.hidden = true; return; }
   workspaceThemeSettingsEl.hidden = false;
-  workspaceThemeLabelEl.textContent = `${workspace} Theme`;
+  const isHome = workspace === HOME_VALUE;
+  workspaceThemeLabelEl.textContent = isHome ? 'HOME Theme' : `${workspace} Theme`;
+  workspaceThemeSettingsEl.querySelector('.settings-theme-hint').textContent =
+    `プリセットまたはカスタム色を選ぶと、その場でプレビューされます。「保存」を押すと${isHome ? 'HOME画面' : 'このワークスペース'}に適用されます。`;
   if (!workspaceThemeDraft || workspaceThemeDraft.workspace !== workspace) {
-    workspaceThemeDraft = { workspace, theme: { ...(settings.workspaceThemes[workspace] || {}) } };
+    const saved = isHome ? settings.homeTheme : settings.workspaceThemes[workspace];
+    workspaceThemeDraft = { workspace, theme: { ...(saved || {}) } };
   }
   const draft = workspaceThemeDraft.theme;
   themePresetGridEl.innerHTML = Object.entries(THEME_PRESETS).map(([name, preset]) => `
@@ -566,17 +590,28 @@ function renderWorkspaceThemeSettings(settings, workspace) {
   themePresetGridEl.querySelectorAll('[data-custom]').forEach(button => button.addEventListener('click', () => {
     workspaceThemeDraft = { workspace, theme: { custom: button.dataset.custom, mode: systemMode() } };
     renderWorkspaceThemeSettings(settings, workspace);
-    applyPalette(workspaceThemeDraft.theme); // 見本もピッカー同様、保存前にその場でプレビュー
+    previewThemeDraft(); // 見本もピッカー同様、保存前にその場でプレビュー
   }));
   themePresetGridEl.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
     workspaceThemeDraft = { workspace, theme: { preset: button.dataset.preset } };
     renderWorkspaceThemeSettings(settings, workspace);
-    applyPalette(workspaceThemeDraft.theme); // BM-015: 保存前にその場でプレビュー
+    previewThemeDraft(); // BM-015: 保存前にその場でプレビュー
   }));
   themePresetGridEl.querySelector('#workspace-custom-accent').addEventListener('input', event => {
     workspaceThemeDraft = { workspace, theme: { custom: event.target.value, mode: systemMode() } };
-    applyPalette(workspaceThemeDraft.theme); // BM-015: 保存前にその場でプレビュー
+    previewThemeDraft(); // BM-015: 保存前にその場でプレビュー
   });
+}
+
+// 選んだテーマを保存前に画面へ反映する
+function previewThemeDraft() {
+  workspaceThemeDraft.preview = true;
+  applyPalette(workspaceThemeDraft.theme);
+}
+
+// BT-512: 設定パネルのテーマ欄が対象にするもの(ホーム、またはワークスペース)
+function settingsThemeTarget() {
+  return settingsWorkspaceEl.value === HOME_VALUE ? HOME_VALUE : settingsWorkspace;
 }
 
 // --- Theme & Settings UI ---
@@ -624,7 +659,7 @@ document.querySelectorAll('.settings-tab').forEach(btn => {
 
 // BT-362: 設定パネルを開く。workspaceを渡すとその選択状態で、省略時は現在開いているワークスペース（なければ未選択）で開く
 // BT-428: tabで開くタブを指定する（省略時はワークスペースタブ）
-function openSettingsPanel(workspace = activeWorkspace(), tab = 'workspace') {
+function openSettingsPanel(workspace = viewMode === 'home' ? HOME_VALUE : activeWorkspace(), tab = 'workspace') {
   workspaceThemeDraft = null;
   settingsOverlay.classList.add('settings-visible');
   populateSettingsWorkspaceSelect(workspace);
@@ -632,7 +667,7 @@ function openSettingsPanel(workspace = activeWorkspace(), tab = 'workspace') {
   setSettingsTab(tab);
 }
 
-document.getElementById('global-settings-btn').addEventListener('click', () => openSettingsPanel(activeWorkspace(), 'global'));
+document.getElementById('global-settings-btn').addEventListener('click', () => openSettingsPanel(undefined, 'global'));
 
 
 settingsClose.addEventListener('click', () => {
@@ -648,6 +683,14 @@ workspaceThemeSaveEl.addEventListener('click', () => {
   const draft = workspaceThemeDraft;
   if (!draft || !draft.workspace || (!draft.theme.preset && !draft.theme.custom)) return;
   const settings = normalizedSettings();
+  if (draft.workspace === HOME_VALUE) {
+    settings.homeTheme = draft.theme;
+    settings.homeThemeEnabled = true;
+    saveSettings(settings);
+    goHome();
+    closeSettings();
+    return;
+  }
   settings.workspaceThemes[draft.workspace] = draft.theme;
   settings.workspaceThemeEnabled[draft.workspace] = true;
   saveSettings(settings);
@@ -672,12 +715,13 @@ function populateSettingsWorkspaceSelect(selected) {
   const workspaceMap = (currentBoardData && currentBoardData.workspaceMap) || {};
   const names = Object.keys(workspaceMap).sort();
   settingsWorkspaceEl.innerHTML = `<option value="">（未選択）</option>` +
+    `<option value="${HOME_VALUE}">HOME（ワークスペース一覧）</option>` +
     names.map(name => `<option value="${name}">${name}</option>`).join('') +
     `<option value="${NEW_WORKSPACE_VALUE}">＋ 新規作成</option>`;
-  const valid = names.includes(selected) || selected === NEW_WORKSPACE_VALUE;
+  const valid = names.includes(selected) || selected === NEW_WORKSPACE_VALUE || selected === HOME_VALUE;
   settingsWorkspaceEl.value = valid ? selected : '';
-  // 新規作成中はどのワークスペースも選択していない扱い（テーマ/GitHub設定の対象なし）
-  settingsWorkspace = settingsWorkspaceEl.value === NEW_WORKSPACE_VALUE ? '' : settingsWorkspaceEl.value;
+  // 新規作成中とHOMEはどのワークスペースも選択していない扱い（GitHub設定などの対象なし）
+  settingsWorkspace = [NEW_WORKSPACE_VALUE, HOME_VALUE].includes(settingsWorkspaceEl.value) ? '' : settingsWorkspaceEl.value;
 }
 
 // GitHub設定の対象prefix。ワークスペース未選択、またはprefixを持たない場合は''
@@ -688,7 +732,9 @@ function settingsGithubPrefix() {
 
 function onSettingsWorkspaceChanged() {
   const creating = settingsWorkspaceEl.value === NEW_WORKSPACE_VALUE;
-  settingsWorkspace = creating ? '' : settingsWorkspaceEl.value;
+  const isHome = settingsWorkspaceEl.value === HOME_VALUE;
+  settingsWorkspace = creating || isHome ? '' : settingsWorkspaceEl.value;
+  document.querySelector('#settings-columns .settings-column-github').hidden = isHome; // HOMEはテーマだけ
   workspaceThemeDraft = null;
   showWorkspaceCreate(creating);
   applySettings(); // 切替前のプレビューを破棄し、選択ワークスペースのテーマ欄を描画し直す
@@ -3240,22 +3286,123 @@ function togglePinWorkspace(file) {
   }).catch(e => console.error('[home] pin toggle failed:', e));
 }
 
-function renderHomeView() {
-  if (!homeViewEl || homeViewEl.hidden || !overviewData) return;
-  const { pinned, others } = homeLogic.splitWorkspaces(overviewData);
-  const ctx = {
+// BT-512: リスト表示の絞り込み。保存しない(前回の条件が残ると、ワークスペースが消えたように見えるため)
+const homeListFilter = { text: '', category: '', days: 0 };
+
+// ウィンドウ幅や分割表示の変化で表の枠の幅が変わったら、詰め具合を測り直す
+let homeFitWidth = 0;
+const homeFitObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(([entry]) => {
+  if (entry.contentRect.width === homeFitWidth) return;
+  homeFitWidth = entry.contentRect.width;
+  const wrap = homeViewEl.querySelector('.home-table-wrap');
+  if (wrap && homeFitWidth) fitHomeTable(wrap);
+}) : null;
+
+// ホーム画面の骨組みは一度だけ作り、以後は中身だけを差し替える。
+// 絞り込みの入力欄を作り直すと、更新の配信や1分ごとの再描画で入力中の文字(IME変換を含む)が失われるため。
+function ensureHomeSkeleton() {
+  if (homeViewEl.querySelector('.home-layout')) return;
+  const viewBtn = (mode, icon, text) =>
+    `<button type="button" class="column-view-btn" data-home-view="${mode}" title="${text}で表示" aria-label="${text}で表示"><span class="material-icon ${icon}" aria-hidden="true"></span></button>`;
+  homeViewEl.innerHTML = `<div class="home-layout">
+    <aside class="home-side"></aside>
+    <div class="home-main">
+      <section class="home-section home-section-pinned" hidden></section>
+      <section class="home-section home-section-others" hidden>
+        <div class="home-section-head">
+          <h2 class="home-section-title">ワークスペース<span class="home-section-count" id="home-others-count"></span></h2>
+          <span class="column-view-toggle home-view-toggle">${viewBtn('card', 'icon-view-grid', 'カード')}${viewBtn('list', 'icon-view-list', 'リスト')}</span>
+        </div>
+        <div class="home-list-filters" hidden>
+          <input type="search" id="home-filter-text" placeholder="名前・prefix・概要で絞り込み" aria-label="名前・prefix・概要で絞り込み" autocomplete="off">
+          <select id="home-filter-category" aria-label="カテゴリで絞り込み"></select>
+          <select id="home-filter-days" aria-label="最終更新で絞り込み">
+            <option value="0">最終更新: すべて</option>
+            <option value="7">7日以内</option>
+            <option value="30">30日以内</option>
+            <option value="90">90日以内</option>
+          </select>
+        </div>
+        <div id="home-others-body"></div>
+      </section>
+    </div>
+  </div>`;
+  homeViewEl.querySelector('#home-filter-text').value = homeListFilter.text;
+  homeViewEl.querySelector('#home-filter-days').value = String(homeListFilter.days);
+  homeFitObserver?.observe(homeViewEl.querySelector('.home-main'));
+}
+
+function homeRenderContext() {
+  return {
     escapeHtml,
     agentMeta: runningAgentMeta,
     categoryBadge: (name, color, opts) => categoryLogic.buildCategoryBadgeHtml(name, color, opts),
     now: Date.now(),
   };
-  const section = (title, list, cls) => (list.length === 0 ? '' :
-    `<section class="home-section ${cls}"><h2 class="home-section-title">${title}<span class="home-section-count">${list.length}</span></h2>`
-    + `<div class="home-cards">${list.map(w => homeLogic.buildCardHtml(w, ctx)).join('')}</div></section>`);
-  const versionBadge = document.getElementById('version-badge');
+}
+
+function homeCardsHtml(list, ctx) {
+  return `<div class="home-cards">${list.map(w => homeLogic.buildCardHtml(w, ctx)).join('')}</div>`;
+}
+
+// ワークスペース区画。カードはピン留め以外、表はピン留めを含む全件。絞り込みや並べ替えの操作時はここだけを描き直す
+function renderHomeOthers() {
+  const all = overviewData.workspaces || [];
+  const section = homeViewEl.querySelector('.home-section-others');
+  section.hidden = all.length === 0; // 全部ピン留めしていても、表示の切り替えは残す
+  const settings = loadSettings();
+  const isList = settings.homeView === 'list';
+  const targets = isList ? all : homeLogic.splitWorkspaces(overviewData).others;
+  section.querySelectorAll('[data-home-view]').forEach(btn => {
+    const active = (btn.dataset.homeView === 'list') === isList;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  section.querySelector('.home-list-filters').hidden = !isList;
+
+  const ctx = homeRenderContext();
+  const body = section.querySelector('#home-others-body');
+  let shown = targets;
+  if (isList) {
+    const categories = homeLogic.collectCategoryNames(targets);
+    if (homeListFilter.category && !categories.includes(homeListFilter.category)) homeListFilter.category = '';
+    const select = section.querySelector('#home-filter-category');
+    const options = `<option value="">カテゴリ: すべて</option>`
+      + categories.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
+    if (select.dataset.options !== options) { // 選択中に閉じないよう、変わった時だけ作り直す
+      select.dataset.options = options;
+      select.innerHTML = options;
+    }
+    select.value = homeListFilter.category;
+    shown = homeLogic.filterWorkspaces(targets, homeListFilter, ctx.now);
+  }
+  section.querySelector('#home-others-count').textContent = shown.length === targets.length ? targets.length : `${shown.length} / ${targets.length}`;
+
+  const focused = body.contains(document.activeElement) ? document.activeElement : null;
+  const focusKey = focused && focused.dataset.sort;
+  const scrollLeft = body.scrollLeft;
+  body.className = isList ? 'home-table-wrap' : '';
+  body.innerHTML = isList ? homeLogic.buildListHtml(shown, settings.homeSort, ctx) : homeCardsHtml(shown, ctx);
+  if (isList) fitHomeTable(body);
+  body.scrollLeft = scrollLeft;
+  if (focusKey) body.querySelector(`[data-sort="${focusKey}"]`)?.focus();
+}
+
+// 表が枠からはみ出す時は、収まるまで段階的に詰める(内容はstyle.cssの.fit-1〜4)。
+// 画面幅の固定値で切り替えると、文字サイズ・拡大率・内容の長さに追従できないため、実際の幅を測って決める。
+const HOME_TABLE_FIT_LEVELS = 4;
+function fitHomeTable(wrap) {
+  for (let level = 1; level <= HOME_TABLE_FIT_LEVELS; level++) wrap.classList.remove(`fit-${level}`);
+  for (let level = 1; level <= HOME_TABLE_FIT_LEVELS && wrap.scrollWidth > wrap.clientWidth; level++) wrap.classList.add(`fit-${level}`);
+}
+
+function renderHomeView() {
+  if (!homeViewEl || homeViewEl.hidden || !overviewData) return;
   const scrollTop = homeViewEl.scrollTop;
-  homeViewEl.innerHTML = `<div class="home-layout">
-    <aside class="home-side">
+  ensureHomeSkeleton();
+  const { pinned } = homeLogic.splitWorkspaces(overviewData);
+  const versionBadge = document.getElementById('version-badge');
+  homeViewEl.querySelector('.home-side').innerHTML = `
       <img class="home-logo" src="favicon.png" alt="">
       <div class="home-title"><span class="home-title-main">BackLog</span> <span class="home-title-sub">Dashboard</span></div>
       <div class="home-version">${escapeHtml(versionBadge ? versionBadge.textContent : '')}</div>
@@ -3264,13 +3411,12 @@ function renderHomeView() {
         ${homeLogic.buildStatsHtml(overviewData.totals, escapeHtml)}
         <button type="button" class="home-side-btn" id="home-open-all">全体ボードを開く</button>
         <button type="button" class="home-side-btn is-secondary" id="home-new-workspace">＋ 新規ワークスペース</button>
-      </div>
-    </aside>
-    <div class="home-main">
-      ${section('<span class="material-icon icon-keep"></span> ピン留め', pinned, 'home-section-pinned')}
-      ${section('ワークスペース', others, 'home-section-others')}
-    </div>
-  </div>`;
+      </div>`;
+  const pinnedEl = homeViewEl.querySelector('.home-section-pinned');
+  pinnedEl.hidden = pinned.length === 0;
+  pinnedEl.innerHTML = `<h2 class="home-section-title"><span class="material-icon icon-keep"></span> ピン留め<span class="home-section-count">${pinned.length}</span></h2>`
+    + homeCardsHtml(pinned, homeRenderContext());
+  renderHomeOthers();
   homeViewEl.scrollTop = scrollTop;
 }
 
@@ -3281,14 +3427,33 @@ if (homeViewEl) {
     if (e.target.closest('a.home-card-repo')) return; // リポジトリへのリンクはカードの遷移にしない
     if (e.target.closest('#home-open-all')) { applyMainFilter(''); return; }
     if (e.target.closest('#home-new-workspace')) { openSettingsPanel(NEW_WORKSPACE_VALUE); return; }
-    const card = e.target.closest('.home-card');
+    const viewBtn = e.target.closest('[data-home-view]');
+    const sortBtn = e.target.closest('[data-sort]');
+    if (viewBtn || sortBtn) {
+      const settings = loadSettings();
+      if (viewBtn) settings.homeView = viewBtn.dataset.homeView;
+      else settings.homeSort = homeLogic.nextSort(homeLogic.normalizeSort(settings.homeSort), sortBtn.dataset.sort);
+      saveSettings(settings);
+      renderHomeOthers();
+      return;
+    }
+    const card = e.target.closest('.home-card, .home-row');
     if (card) applyMainFilter(card.dataset.project);
   });
   homeViewEl.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.target.closest('button, a')) return;
-    const card = e.target.closest('.home-card');
+    if (e.key !== 'Enter' || e.target.closest('button, a, input, select')) return;
+    const card = e.target.closest('.home-card, .home-row');
     if (card) applyMainFilter(card.dataset.project);
   });
+  const onHomeFilterInput = (e) => {
+    if (e.target.id === 'home-filter-text') homeListFilter.text = e.target.value;
+    else if (e.target.id === 'home-filter-category') homeListFilter.category = e.target.value;
+    else if (e.target.id === 'home-filter-days') homeListFilter.days = Number(e.target.value);
+    else return;
+    renderHomeOthers();
+  };
+  homeViewEl.addEventListener('input', onHomeFilterInput);
+  homeViewEl.addEventListener('change', onHomeFilterInput);
   // 「最終更新 N分前」の表示を古くしない
   setInterval(() => { if (viewMode === 'home') renderHomeView(); }, 60 * 1000);
 }
