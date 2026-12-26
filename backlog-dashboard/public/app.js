@@ -711,12 +711,19 @@ if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEven
 // BT-360: ワークスペース選択に「＋ 新規作成」を追加。この値を選んだ時だけ作成フォームを出す
 const NEW_WORKSPACE_VALUE = '__new__';
 
+// BT-538: ワークスペースを選ぶ一覧の表示名。似た名前を区別できるよう識別子を後ろに付ける
+// (前に付けると先頭文字ジャンプが効かなくなる)。値(value)には使わず、表示だけに使う
+function workspaceLabel(name) {
+  const prefixMap = (currentBoardData && currentBoardData.projectPrefixMap) || {};
+  return prefixMap[name] ? `${name} (${prefixMap[name]})` : name;
+}
+
 function populateSettingsWorkspaceSelect(selected) {
   const workspaceMap = (currentBoardData && currentBoardData.workspaceMap) || {};
   const names = Object.keys(workspaceMap).sort();
   settingsWorkspaceEl.innerHTML = `<option value="">（未選択）</option>` +
     `<option value="${HOME_VALUE}">HOME（ワークスペース一覧）</option>` +
-    names.map(name => `<option value="${name}">${name}</option>`).join('') +
+    names.map(name => `<option value="${name}">${escapeHtml(workspaceLabel(name))}</option>`).join('') +
     `<option value="${NEW_WORKSPACE_VALUE}">＋ 新規作成</option>`;
   const valid = names.includes(selected) || selected === NEW_WORKSPACE_VALUE || selected === HOME_VALUE;
   settingsWorkspaceEl.value = valid ? selected : '';
@@ -3543,7 +3550,8 @@ function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, inc
     const rows = rowsData();
     const selectedIdx = rows.findIndex(r => r.value === currentValue());
     const selected = rows[selectedIdx] || rows[0];
-    triggerLabelEl.textContent = selected.label;
+    // ホーム/All Projects/新規作成の行はprefixを持たないので、そのままのラベルになる
+    triggerLabelEl.textContent = workspaceLabel(selected.label);
     const headerHtml = `<tr class="ws-filter-col-header" role="presentation">
       <th class="ws-filter-row-name"></th>
       <th class="ws-filter-col-label">DO</th>
@@ -3557,7 +3565,7 @@ function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, inc
       const c = r.counts || {};
       const countsHtml = r.isAction ? '<td colspan="4"></td>' : `<td class="ws-filter-row-count">${c.do || ''}</td><td class="ws-filter-row-count">${c.ready || ''}</td><td class="ws-filter-row-count">${c.todo || ''}</td><td class="ws-filter-row-count">${c.done || ''}</td>`;
       return `<tr class="${cls}" role="option" aria-selected="${isSelected}" data-index="${i}" tabindex="-1">
-        <td class="ws-filter-row-name">${escapeHtml(r.label)}</td>${countsHtml}
+        <td class="ws-filter-row-name">${escapeHtml(workspaceLabel(r.label))}</td>${countsHtml}
       </tr>`;
     }).join('');
     menuEl.innerHTML = `<table class="ws-filter-table"><tbody>${headerHtml}${rowsHtml}</tbody></table>`;
@@ -3739,7 +3747,9 @@ headerSearchInput.addEventListener('keydown', (e) => {
   e.preventDefault();
   openSearchModal(headerSearchInput.value);
 });
-planBtn.addEventListener('click', openPlanBoard);
+planBtn.addEventListener('click', () => openPlanBoard('week'));
+document.getElementById('gantt-btn').addEventListener('click', () => openPlanBoard('gantt'));
+document.getElementById('weekly-report-btn').addEventListener('click', () => openActivityView('weekly'));
 
 // ショートカット: "/" または Ctrl+K（Mac: Cmd+K）で検索ダイアログを開く
 document.addEventListener('keydown', (e) => {
@@ -7794,7 +7804,12 @@ function categoryBadgeHtml(name, opts) {
   return categoryLogic.buildCategoryBadgeHtml(name, name ? planCategoryColors.get(name) : '', opts);
 }
 
-function openPlanBoard() {
+// BT-540: mode('week'|'gantt')はヘッダーのどのボタンから開いたか
+function openPlanBoard(mode) {
+  if (mode) {
+    planViewMode = mode;
+    try { localStorage.setItem('planViewMode', mode); } catch { /* 無視 */ }
+  }
   planFullBoardStale = true; // 開くたびに全量boardを取り直す(BT-499)
   const overlay = getOrCreatePlanBoardModal();
   planRefreshCategoryColors();
@@ -8714,7 +8729,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
     : `<div class="settings-group"><label>説明</label><textarea id="edit-task-description" rows="6" placeholder="説明を入力">${escapeHtml(descValue)}</textarea></div>`;
   const projects = (currentBoardData && currentBoardData.projects) || [];
   const projectOptions = projects.map(project =>
-    `<option value="${escapeHtml(project)}"${project === item.project ? ' selected' : ''}>${escapeHtml(project)}</option>`
+    `<option value="${escapeHtml(project)}"${project === item.project ? ' selected' : ''}>${escapeHtml(workspaceLabel(project))}</option>`
   ).join('');
 
   // BM-110: 単発タスクでも親を指定していれば、子タスク詳細と同じ見た目のパンくずを
@@ -8757,13 +8772,13 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
               <option value="done"${item.statusCode === 'done' ? ' selected' : ''}>DONE</option>
             </select>
           </div>
-          ${item.statusCode === 'done' ? `<div class="settings-group" id="edit-task-completed-group">
+          <div class="settings-group" id="edit-task-completed-group"${item.statusCode === 'done' ? '' : ' style="display:none;"'}>
             <label>完了日時</label>
             <div class="add-task-completed-row">
               ${renderDateFieldHtml('edit-task-completed-date', item.completedDate || '')}
               <input type="time" id="edit-task-completed-time" class="time-field" value="${escapeHtml((item.completedTs || '').slice(0, 5))}">
             </div>
-          </div>` : ''}
+          </div>
           <div class="settings-group">
             <label>カテゴリ（任意）</label>
             <div class="category-select-row">
@@ -8847,6 +8862,22 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
     completedTime: completedTimeInput ? completedTimeInput.value : '',
   });
   const initialValues = readFormValues();
+  // BT-537: DONE以外からDONEを選んだら完了日時欄を出し、現在日時(JST)を入れる。DONE以外に戻したら空にする
+  let savedStatus = item.statusCode; // サーバー上の現在のステータス（保存の途中経過に合わせて更新する）
+  let completedPrefill = '';
+  const completedGroupEl = body.querySelector('#edit-task-completed-group');
+  statusInput.addEventListener('change', () => {
+    const isDone = statusInput.value === 'done';
+    completedGroupEl.style.display = isDone ? '' : 'none';
+    if (savedStatus === 'done') return;
+    const now = isDone ? new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).format(new Date()) : '';
+    const [date = '', time = ''] = now.split(' ');
+    completedDateInput.value = date;
+    completedTimeInput.value = time;
+    completedPrefill = now;
+  });
   const updateSaveState = () => {
     const current = readFormValues();
     saveBtn.disabled = !hasFormChanged(initialValues, current);
@@ -8900,7 +8931,10 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
       dueDate: dueDateInput.value,
     };
     if (descInput) payload.description = descInput.value;
-    if (completedDateInput) {
+    // 新しくDONEにする場合、サーバーはDONEになった後でないとcompletedAtを受け付けないので後から送る。
+    // 初期値のままなら送らず、サーバーがDONEにした時刻を使う
+    let completedAtAfterStatus = '';
+    if (statusInput.value === 'done') {
       if (!completedDateInput.value) {
         errorEl.textContent = '完了日時を入力してね';
         errorEl.style.display = 'block';
@@ -8912,7 +8946,11 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
         errorEl.style.display = 'block';
         return;
       }
-      payload.completedAt = completedAt;
+      if (savedStatus === 'done') {
+        payload.completedAt = completedAt;
+      } else if (`${completedDateInput.value} ${completedTimeInput.value}` !== completedPrefill) {
+        completedAtAfterStatus = completedAt;
+      }
     }
 
     // BM-054: 送信中はボタンをdisabled化し、処理中であることを示す(連打による多重送信を防ぐ)
@@ -8969,7 +9007,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
         item.parentId = newParentId || undefined;
         item.parentTitle = newParent ? newParent.title : undefined;
       }
-      if (statusInput.value !== item.statusCode) {
+      if (statusInput.value !== savedStatus) {
         const statusResp = await fetch('/api/update-status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -8978,6 +9016,20 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
         const statusData = await statusResp.json();
         if (!statusResp.ok) {
           errorEl.textContent = `ステータス更新に失敗したよ: ${statusData.error || ''}`;
+          errorEl.style.display = 'block';
+          return;
+        }
+        savedStatus = statusInput.value; // 以降の失敗で再保存する時は、DONE済みとして扱う
+      }
+      if (completedAtAfterStatus) {
+        const completedResp = await fetch('/api/update-task', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId: item.id, completedAt: completedAtAfterStatus }),
+        });
+        const completedData = await completedResp.json();
+        if (!completedResp.ok) {
+          errorEl.textContent = `完了日時の保存に失敗したよ: ${completedData.error || ''}`;
           errorEl.style.display = 'block';
           return;
         }
@@ -9005,7 +9057,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
       item.assignee = assigneeInput.value.trim() || null;
       item.startDate = startDateInput.value || null;
       item.dueDate = dueDateInput.value || null;
-      if (completedDateInput) {
+      if (statusInput.value === 'done') {
         item.completedDate = completedDateInput.value;
         item.completedTs = `${completedTimeInput.value || '00:00'}:00`;
       }
@@ -11225,7 +11277,7 @@ function openMovePicker(idsOverride, isChild) {
   } else {
     listEl.innerHTML = candidates.map(name => {
       return `<div class="parent-picker-item" data-file="${escapeHtml(projectFileMap[name])}">
-        <span class="parent-picker-item-title">${escapeHtml(name)}</span>
+        <span class="parent-picker-item-title">${escapeHtml(workspaceLabel(name))}</span>
       </div>`;
     }).join('');
     listEl.querySelectorAll('.parent-picker-item').forEach(el => {
@@ -11760,7 +11812,7 @@ function openAddTaskForm(defaultStatus, defaultProject, parentId, defaults) {
     for (const p of currentBoardData.projects) {
       const opt = document.createElement('option');
       opt.value = p;
-      opt.textContent = p;
+      opt.textContent = workspaceLabel(p);
       projectSelect.appendChild(opt);
     }
   }

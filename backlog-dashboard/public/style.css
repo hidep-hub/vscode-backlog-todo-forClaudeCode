@@ -29,6 +29,14 @@
 .material-icon.icon-celebration   { -webkit-mask-image: url('icons/celebration.svg'); mask-image: url('icons/celebration.svg'); }
 .material-icon.icon-smart-toy     { -webkit-mask-image: url('icons/smart_toy.svg'); mask-image: url('icons/smart_toy.svg'); }
 .material-icon.icon-keep          { -webkit-mask-image: url('icons/keep.svg'); mask-image: url('icons/keep.svg'); }
+.material-icon.icon-view-timeline { -webkit-mask-image: url('icons/view_timeline.svg'); mask-image: url('icons/view_timeline.svg'); }
+.material-icon.icon-summarize     { -webkit-mask-image: url('icons/summarize.svg'); mask-image: url('icons/summarize.svg'); }
+/* BT-539: ON状態のピンは塗りつぶしのアイコンにする */
+.today-pin-btn.pin-active .material-icon.icon-keep,
+.detail-title-pin-btn.pin-active .material-icon.icon-keep,
+.today-filter-btn.filter-active .material-icon.icon-keep,
+.plan-pin-filter-btn.filter-active .material-icon.icon-keep,
+.home-card-pin.is-pinned .material-icon.icon-keep { -webkit-mask-image: url('icons/keep_fill.svg'); mask-image: url('icons/keep_fill.svg'); }
 .material-icon.icon-person        { -webkit-mask-image: url('icons/person.svg'); mask-image: url('icons/person.svg'); }
 .material-icon.icon-attach-file   { -webkit-mask-image: url('icons/attach_file.svg'); mask-image: url('icons/attach_file.svg'); }
 .material-icon.icon-edit          { -webkit-mask-image: url('icons/edit.svg'); mask-image: url('icons/edit.svg'); }
@@ -1595,11 +1603,6 @@ body {
 .github-import-btn .material-icon {
   width: 16px;
   height: 16px;
-}
-
-.github-import-btn::after {
-  content: '外部取り込み';
-  margin-left: 4px;
 }
 
 .github-import-btn:hover {

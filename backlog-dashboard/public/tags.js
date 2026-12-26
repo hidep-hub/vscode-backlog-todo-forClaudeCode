@@ -144,7 +144,7 @@ function openTagModal(workspaceFile) {
   const modal = getOrCreateTagModal();
   const options = tagWorkspaceOptions();
   const select = modal.querySelector('#tag-workspace-select');
-  select.innerHTML = options.map(o => `<option value="${escapeHtml(o.file)}">${escapeHtml(o.name)}</option>`).join('');
+  select.innerHTML = options.map(o => `<option value="${escapeHtml(o.file)}">${escapeHtml(workspaceLabel(o.name))}</option>`).join('');
   tagManagerWorkspace = options.some(o => o.file === workspaceFile) ? workspaceFile : tagDefaultWorkspace(options);
   select.value = tagManagerWorkspace;
   tagEditingId = null;

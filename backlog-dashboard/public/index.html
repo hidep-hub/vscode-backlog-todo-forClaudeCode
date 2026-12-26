@@ -25,6 +25,8 @@
           <input class="header-search-input" id="header-search-input" type="search" placeholder="検索キーワード" aria-label="検索キーワード">
         <button class="search-btn" id="search-btn" title="検索: タイトル・ID・担当（本文検索はチェックボックスでON、/ または Ctrl+K）"><span class="material-icon icon-search"></span></button>
         <button class="plan-btn" id="plan-btn" title="週次計画（期日を週バケットに振り分けて計画する）"><span class="material-icon icon-calendar-month"></span></button>
+        <button class="plan-btn" id="gantt-btn" title="ガント（開始日〜期日を日ごとに表示する）" aria-label="ガント"><span class="material-icon icon-view-timeline"></span></button>
+        <button class="plan-btn" id="weekly-report-btn" title="週報" aria-label="週報"><span class="material-icon icon-summarize"></span></button>
         <!-- BM-085: タグ管理はこの絞り込みポップオーバー内の「タグ管理を開く…」から呼べるため、
              専用のタグ管理ボタンは廃止。ピンと並べたらセグメントボタン風に見えて良いとのことで、
              枠線を共有する1つのグループとしてまとめた。選択中タグの一覧はポップオーバー側に一本化し、
@@ -55,7 +57,7 @@
           <option value="light">Light</option>
           <option value="system">System</option>
         </select>
-        <button class="github-import-btn" id="github-import-btn" title="外部チケットを取り込む（GitHub / Redmine）">
+        <button class="github-import-btn" id="github-import-btn" title="外部チケットを取り込む（GitHub / Redmine）" aria-label="外部チケットを取り込む">
           <span class="material-icon icon-link" aria-hidden="true"></span>
         </button>        <div class="card-size-group" id="card-size-group" role="group" aria-label="カードの文字サイズ" title="カードの文字サイズ (S/M/L)">
           <button class="card-size-btn" data-size="s" aria-label="文字サイズ 小" title="S">A</button>

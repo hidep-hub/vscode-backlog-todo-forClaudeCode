@@ -444,8 +444,10 @@ function getOrCreateActivityModal() {
   return activityModalEl;
 }
 
-function openActivityView() {
+// BT-540: viewModeはヘッダーの週報ボタンから'weekly'を渡す。省略時は前回の表示形式(週報は記憶しない)
+function openActivityView(viewMode) {
   const modal = getOrCreateActivityModal();
+  activityViewMode = viewMode || localStorage.getItem('activityViewMode') || 'timeline';
   activityTypeFilter = 'all';
   activityProjectFilter = currentFilter || '';
   activityDateFrom = '';
@@ -463,6 +465,9 @@ function openActivityView() {
   modal.classList.add('modal-visible');
   loadActivityTags();
   loadActivity(false);
+  // 週報は履歴データを使わないので、取得を待たずに表示する
+  renderActivityControls();
+  renderActivityBody();
 }
 
 function closeActivityView() {
@@ -646,8 +651,8 @@ function renderActivityControls() {
   const workspaceMap = (typeof currentBoardData !== 'undefined' && currentBoardData && currentBoardData.workspaceMap) || {};
   const names = new Set([...Object.keys(workspaceMap), ...Object.keys(byProject)]);
   if (activityProjectFilter) names.add(activityProjectFilter);
-  const options = [{ value: '', label: `すべてのワークスペース (${exceptProject.length})` }]
-    .concat([...names].sort((a, b) => a.localeCompare(b, 'ja')).map(p => ({ value: p, label: `${p} (${byProject[p] || 0})` })));
+  const options = [{ value: '', label: `すべてのワークスペース ${exceptProject.length}件` }]
+    .concat([...names].sort((a, b) => a.localeCompare(b, 'ja')).map(p => ({ value: p, label: `${workspaceLabel(p)} ${byProject[p] || 0}件` })));
   selectEl.innerHTML = options.map(o =>
     `<option value="${escapeHtml(o.value)}"${o.value === activityProjectFilter ? ' selected' : ''}>${escapeHtml(o.label)}</option>`
   ).join('');
@@ -1279,4 +1284,4 @@ function renderActivityComposition(container, events) {
   `;
 }
 
-document.getElementById('activity-btn').addEventListener('click', openActivityView);
+document.getElementById('activity-btn').addEventListener('click', () => openActivityView());
