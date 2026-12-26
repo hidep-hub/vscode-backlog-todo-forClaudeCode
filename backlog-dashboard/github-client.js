@@ -73,6 +73,20 @@ function listForRepo(repoUrl, token, { state = 'open', page = 1, perPage = 30 } 
 }
 
 /**
+ * listForRepoを最後のページまでたどって全件返す(BT-519)。Pull Requestも含まれる。
+ * 取得中にissueが増えるとページ境界がずれて同じものが2回返るため、番号で重複を除く。
+ */
+async function listAllForRepo(repoUrl, token, { state = 'open' } = {}) {
+  const perPage = 100; // GitHub APIの1ページの上限
+  const byNumber = new Map();
+  for (let page = 1; ; page += 1) {
+    const items = (await listForRepo(repoUrl, token, { state, page, perPage })) || [];
+    for (const item of items) byNumber.set(item.number, item);
+    if (items.length < perPage) return [...byNumber.values()];
+  }
+}
+
+/**
  * GET /repos/{owner}/{repo}/issues/{issue_number} 相当
  */
 function get(repoUrl, token, issueNumber) {
@@ -120,5 +134,5 @@ function addSubIssue(repoUrl, token, parentIssueNumber, subIssueId) {
 
 module.exports = {
   parseRepoUrl,
-  issues: { listForRepo, get, create, update, createComment, addSubIssue },
+  issues: { listForRepo, listAllForRepo, get, create, update, createComment, addSubIssue },
 };

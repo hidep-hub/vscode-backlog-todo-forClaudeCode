@@ -23,6 +23,7 @@ const { createAttachmentsApi } = require('./attachments-api');
 const { createCategoriesApi } = require('./categories-api');
 const { createItsSettingsApi } = require('./its-settings-api');
 const { createItsImportApi } = require('./its-import-api');
+const importStatus = require('./db/import-status');
 const { createItsLinkApi } = require('./its-link-api');
 const { createRulesApi } = require('./rules-sync-api');
 const { createRecentCommitsApi } = require('./recent-commits-api');
@@ -1877,7 +1878,7 @@ function serveStatic(req, res) {
       existingNumberToTaskIds.get(key).push(r.display_id);
     }
 
-    githubClient.issues.listForRepo(creds.repoUrl, creds.token, { state: 'all', perPage: 100 })
+    githubClient.issues.listAllForRepo(creds.repoUrl, creds.token, { state: 'all' })
       .then((issues) => {
         // Issues APIはPull Requestも返すため除外する
         const onlyIssues = (issues || []).filter((i) => !i.pull_request);
@@ -1895,6 +1896,7 @@ function serveStatic(req, res) {
           alreadyImported: existingNumberToTaskIds.has(String(issue.number)),
           importedTaskId: (existingNumberToTaskIds.get(String(issue.number)) || [])[0] || null,
           importedTaskIds: existingNumberToTaskIds.get(String(issue.number)) || [],
+          importedTasks: importStatus.describeLinkedTasks(db, existingNumberToTaskIds.get(String(issue.number))),
           childIssueNumbers: parseTaskListChildren(issue.body),
         }));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1909,7 +1911,18 @@ function serveStatic(req, res) {
 
   // API: POST /api/github-fetch-issues（BT-078: GitHub Issue→カード取り込み）
   if (req.url === '/api/github-fetch-issues' && req.method === 'POST') {
-    readRequestBody(req).then(({ prefix, issueNumbers }) => {
+    readRequestBody(req).then(({ prefix, issueNumbers, statuses }) => {
+      // BT-511: issue番号ごとの取り込みステータス(省略分はtodo)
+      const parsedStatuses = importStatus.parseStatuses(statuses);
+      if (parsedStatuses.error) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: parsedStatuses.error }));
+        return;
+      }
+      const statusFields = (issue) => {
+        const status = parsedStatuses.map.get(String(issue.number)) || 'todo';
+        return { status, completedAt: status === 'done' ? importStatus.toCompletedAt(issue.closed_at) : null };
+      };
       if (!prefix) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'prefix is required' }));
@@ -1943,7 +1956,7 @@ function serveStatic(req, res) {
         .join('\n')
         .trim();
 
-      githubClient.issues.listForRepo(creds.repoUrl, creds.token, { state: 'all', perPage: 100 })
+      githubClient.issues.listAllForRepo(creds.repoUrl, creds.token, { state: 'all' })
         .then(async (issues) => {
           // Issues APIはPull Requestも返すため除外する
           const allIssues = (issues || []).filter((i) => !i.pull_request);
@@ -1965,7 +1978,7 @@ function serveStatic(req, res) {
               created = tasksRepo.create(db, {
                 workspace: project.file,
                 title: issue.title,
-                status: 'todo',
+                ...statusFields(issue),
                 description: stripTaskListLines(issue.body),
                 githubIssueNumber: issue.number,
                 githubIssueUrl: issue.html_url,
@@ -1986,7 +1999,7 @@ function serveStatic(req, res) {
                 childCreated = tasksRepo.create(db, {
                   workspace: project.file,
                   title: childIssue.title,
-                  status: 'todo',
+                  ...statusFields(childIssue),
                   description: stripTaskListLines(childIssue.body),
                   parentDisplayId: created.display_id,
                   githubIssueNumber: childIssue.number,

@@ -43,7 +43,7 @@ function sendJson(res, status, body) {
 // includeパラメータなしでもこれらをそのまま返すこと(プレビュー応答に反映されること)を検証する。
 // id:1(assigned_to/fixed_versionなし)はnullになることの確認用。
 const ISSUES = [
-  { id: 1, subject: '親チケット', description: '親の説明', tracker: { id: 1, name: 'タスク' }, status: { id: 5, name: '完了' }, start_date: '2026-10-01', due_date: '2026-10-10' },
+  { id: 1, subject: '親チケット', description: '親の説明', tracker: { id: 1, name: 'タスク' }, status: { id: 5, name: '完了' }, closed_on: '2026-10-09T03:00:00Z', start_date: '2026-10-01', due_date: '2026-10-10' },
   { id: 2, subject: '子チケットA', description: '子Aの説明', tracker: { id: 1, name: 'タスク' }, status: { id: 1, name: '新規' }, parent: { id: 1 }, start_date: null, due_date: null },
   { id: 3, subject: '子チケットB', description: '子Bの説明', tracker: { id: 1, name: 'タスク' }, status: { id: 1, name: '新規' }, parent: { id: 1 }, start_date: null, due_date: null },
   { id: 4, subject: '単独チケット', description: '単独の説明', tracker: { id: 1, name: 'タスク' }, status: { id: 1, name: '新規' }, start_date: null, due_date: '2026-11-01', assigned_to: { id: 9, name: '山田太郎' }, fixed_version: { id: 3, name: 'v1.2' } },
@@ -89,7 +89,7 @@ test('its-meta/its-preview/its-import work end to end against a mocked Redmine',
   const config = {
     port, backlogDir: dataDir, defaultWorkspaceParent: fixtureRoot,
     columns: [
-      { id: 'todo', label: 'TODO', match: ['todo'] },
+      { id: 'todo', label: 'TODO', match: ['todo'] }, { id: 'ready', label: 'READY', match: ['ready'] }, { id: 'do', label: 'DO', match: ['do'] },
       { id: 'done', label: 'DONE', match: ['done'] },
     ],
     projects: [],
@@ -164,7 +164,9 @@ test('its-meta/its-preview/its-import work end to end against a mocked Redmine',
 
     // its-import: 親(id:1)を選ぶと、取得し直した結果のparent.idで子(2,3)も一緒に取り込まれる。
     // 単独(id:4)も一緒に選ぶ。
-    const imported = await post(baseUrl, '/api/its-import', { prefix: 'TS', source: 'redmine', keys: ['1', '2', '3', '4'] });
+    // BT-511: 不正なステータスは400で、何も取り込まれない
+    assert.equal((await post(baseUrl, '/api/its-import', { prefix: 'TS', source: 'redmine', keys: ['1'], statuses: { 1: 'closed' } })).status, 400);
+    const imported = await post(baseUrl, '/api/its-import', { prefix: 'TS', source: 'redmine', keys: ['1', '2', '3', '4'], statuses: { 1: 'done', 2: 'do' } });
     assert.equal(imported.status, 200);
     assert.equal(imported.body.ok, true, JSON.stringify(imported.body));
     assert.equal(imported.body.added, 4, JSON.stringify(imported.body));
@@ -175,8 +177,13 @@ test('its-meta/its-preview/its-import work end to end against a mocked Redmine',
     const allItems = board.body.columns.flatMap((c) => c.items);
     const parentTask = allItems.find((i) => i.title === '親チケット');
     assert.ok(parentTask, 'parent task should be imported');
-    // BM-069方針B: 取り込む項目はtodo固定。Redmine側がclose済みでも取り込み後はtodoになる
-    assert.equal(parentTask.statusCode, 'todo');
+    // BT-511: 指定したステータスで取り込む(省略分はtodo)。親自身がdoneなら、子が未完了でも実効ステータスはdone(既存のルール)
+    assert.equal(parentTask.statusCode, 'done');
+    assert.deepEqual(parentTask.children.map((c) => c.statusCode).sort(), ['do', 'todo']);
+    // doneの完了日はRedmineのclosed_on
+    assert.equal((await get(baseUrl, `/api/task/${parentTask.id}`)).body.completedDate, '2026-10-09');
+    const linkedPreview = await get(baseUrl, '/api/its-preview?prefix=TS&source=redmine&trackerId=1&status=all');
+    assert.deepEqual(linkedPreview.body.issues.find((i) => i.key === '1').importedTasks, [{ id: parentTask.id, status: 'done' }]);
     assert.deepEqual(parentTask.externalLinks, [{ source: 'redmine', key: '1', url: `${mockRedmine.host}/issues/1`, projectRef: 'sample' }]);
     assert.equal(parentTask.children.length, 2);
     assert.deepEqual(parentTask.children.map((c) => c.title).sort(), ['子チケットA', '子チケットB']);
@@ -225,7 +232,7 @@ test('its-meta/its-preview/its-import work end to end against a mocked Redmine',
 // BM-074: GitLab issue集合(階層化なし・フラット一覧)。issue 10(open), 11(closed), 12(open, due_date有)
 const GITLAB_ISSUES = [
   { iid: 10, title: 'GitLab issue A', description: 'Aの説明', state: 'opened', due_date: null, web_url: 'http://gitlab.example.com/group/project/-/issues/10' },
-  { iid: 11, title: 'GitLab issue B', description: 'Bの説明', state: 'closed', due_date: null, web_url: 'http://gitlab.example.com/group/project/-/issues/11' },
+  { iid: 11, title: 'GitLab issue B', description: 'Bの説明', state: 'closed', closed_at: '2026-10-05T03:00:00Z', due_date: null, web_url: 'http://gitlab.example.com/group/project/-/issues/11' },
   { iid: 12, title: 'GitLab issue C', description: '', state: 'opened', due_date: '2026-12-01', web_url: 'http://gitlab.example.com/group/project/-/issues/12' },
 ];
 
@@ -261,7 +268,7 @@ test('its-preview/its-import work end to end against a mocked GitLab (no hierarc
   const config = {
     port, backlogDir: dataDir, defaultWorkspaceParent: fixtureRoot,
     columns: [
-      { id: 'todo', label: 'TODO', match: ['todo'] },
+      { id: 'todo', label: 'TODO', match: ['todo'] }, { id: 'ready', label: 'READY', match: ['ready'] }, { id: 'do', label: 'DO', match: ['do'] },
       { id: 'done', label: 'DONE', match: ['done'] },
     ],
     projects: [],
@@ -325,7 +332,7 @@ test('its-preview/its-import work end to end against a mocked GitLab (no hierarc
     assert.equal(closedItem.state, 'closed');
 
     // its-import: 3件すべて選んで取り込む。GitLabは階層化しないので全てトップレベルになる
-    const imported = await post(baseUrl, '/api/its-import', { prefix: 'TS', source: 'gitlab', keys: ['10', '11', '12'] });
+    const imported = await post(baseUrl, '/api/its-import', { prefix: 'TS', source: 'gitlab', keys: ['10', '11', '12'], statuses: { 10: 'ready', 11: 'done' } });
     assert.equal(imported.status, 200);
     assert.equal(imported.body.ok, true, JSON.stringify(imported.body));
     assert.equal(imported.body.added, 3, JSON.stringify(imported.body));
@@ -336,8 +343,12 @@ test('its-preview/its-import work end to end against a mocked GitLab (no hierarc
     const allItems = board.body.columns.flatMap((c) => c.items);
     const taskA = allItems.find((i) => i.title === 'GitLab issue A');
     assert.ok(taskA, 'GitLab issue A should be imported');
-    // BM-069方針B: ステータスはtodo固定。GitLab側がcloseでも取り込み後はtodoになる
-    assert.equal(taskA.statusCode, 'todo');
+    // BT-511: 指定したステータスで取り込み、省略分はtodo。doneの完了日はclosed_at
+    assert.equal(taskA.statusCode, 'ready');
+    assert.equal(allItems.find((i) => i.title === 'GitLab issue C').statusCode, 'todo');
+    const taskB = allItems.find((i) => i.title === 'GitLab issue B');
+    assert.equal(taskB.statusCode, 'done');
+    assert.equal(taskB.completedDate, '2026-10-05');
     assert.deepEqual(taskA.externalLinks, [{ source: 'gitlab', key: '10', url: 'http://gitlab.example.com/group/project/-/issues/10', projectRef: 'group/project' }]);
     assert.equal(taskA.children.length, 0); // 階層化なし
     const taskC = allItems.find((i) => i.title === 'GitLab issue C');
