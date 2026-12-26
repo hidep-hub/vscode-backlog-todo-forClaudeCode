@@ -6336,6 +6336,7 @@ function saveDescriptionSplitPreferred(on) {
 function wireDescriptionPreview(textarea, { split = false } = {}) {
   if (!textarea || textarea.dataset.previewWired) return;
   textarea.dataset.previewWired = '1';
+  markdownEditing.wire(textarea); // BT-536: スマートインデントと自動箇条書き
   const bar = document.createElement('div');
   bar.className = 'desc-preview-bar';
   bar.innerHTML = `
