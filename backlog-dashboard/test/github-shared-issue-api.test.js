@@ -56,8 +56,8 @@ https.request = function (options, callback) {
       // BT-519: 1ページ目は100件(PR99件+issue101)。2ページ目に101の重複と102を返す
       const all = [
         ...Array.from({ length: 99 }, (_, i) => ({ number: 1000 + i, pull_request: {} })),
-        { number: 101, title: 'epic', body: '- [ ] #102', state: 'open', html_url: 'https://github.com/owner/repo/issues/101' },
-        { number: 101, title: 'epic', body: '- [ ] #102', state: 'open', html_url: 'https://github.com/owner/repo/issues/101' },
+        { number: 101, title: 'epic', body: '- [ ] #102', state: 'open', labels: [{ name: 'backlog-todo' }], html_url: 'https://github.com/owner/repo/issues/101' },
+        { number: 101, title: 'epic', body: '- [ ] #102', state: 'open', labels: [{ name: 'backlog-todo' }], html_url: 'https://github.com/owner/repo/issues/101' },
         { number: 102, title: 'child', body: '', state: 'closed', closed_at: '2026-10-05T03:00:00Z', html_url: 'https://github.com/owner/repo/issues/102' },
       ];
       const page = Number(/[?&]page=(\\d+)/.exec(options.path)[1]);
@@ -152,6 +152,10 @@ test('GitHub issue shared by several tasks: link asks first, and the issue close
     assert.equal(first.body.issueNumber, 7);
     assert.deepEqual(first.body.sharedWith, []);
     assert.equal(await githubNumberOf(taskA), 7);
+    // BT-542: 紐づけたIssueにラベルを追加する(件名・本文は書き換えない)
+    assert.deepEqual(callsFor('POST', 7, '/labels').map(c => c.body), [{ labels: ['backlog-todo'] }]);
+    assert.equal(callsFor('PATCH', 7).length, 0);
+    assert.equal(first.body.warning, undefined);
 
     // --- 紐づけ: すでに他タスクに紐づくIssueは409で確認を求め、何も保存せずGitHubも呼ばない ---
     const callsBefore = calls().length;
@@ -212,6 +216,9 @@ test('GitHub issue shared by several tasks: link asks first, and the issue close
     assert.deepEqual(patchD.body, { state: 'closed' });
     // --- BT-511: 取り込み時のステータス指定(子issueを含む)と、プレビューのbacklogステータス ---
     assert.equal((await post(baseUrl, '/api/github-fetch-issues', { prefix: 'TS', issueNumbers: ['101'], statuses: { 101: 'x' } })).status, 400);
+    // BT-542: ラベルがあり、このDBに紐づくタスクが無いIssueは「別の環境で取込済み」
+    const before = (await get(baseUrl, '/api/github-preview-issues?prefix=TS')).body.issues;
+    assert.deepEqual(before.map((i) => i.importedElsewhere), [true, false]);
     const fetched = await post(baseUrl, '/api/github-fetch-issues', { prefix: 'TS', issueNumbers: ['101'], statuses: { 101: 'ready', 102: 'done' } });
     assert.equal(fetched.body.added, 2, JSON.stringify(fetched.body));
     const preview = (await get(baseUrl, '/api/github-preview-issues?prefix=TS')).body.issues;
@@ -221,6 +228,8 @@ test('GitHub issue shared by several tasks: link asks first, and the issue close
     assert.equal(epicLink.status, 'done'); // EPICは実効ステータス(子が全部done)
     assert.equal((await get(baseUrl, `/api/task/${epicLink.id}`)).body.statusCode, 'done');
     assert.equal(childLink.status, 'done');
+    assert.deepEqual(fetched.body.warnings, []);
+    assert.equal(preview.find((i) => i.number === 101).importedElsewhere, false);
     assert.equal((await get(baseUrl, `/api/task/${childLink.id}`)).body.completedDate, '2026-10-05');
   } finally {
     if (child.exitCode === null && child.signalCode === null) {

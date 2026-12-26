@@ -114,6 +114,15 @@ function update(repoUrl, token, issueNumber, fields) {
 }
 
 /**
+ * POST /repos/{owner}/{repo}/issues/{issue_number}/labels 相当(BT-542)。
+ * 既存のラベルは残したまま追加する。リポジトリに無いラベル名はGitHub側で作成される。
+ */
+function addLabels(repoUrl, token, issueNumber, labels) {
+  const { owner, repo } = parseRepoUrl(repoUrl);
+  return request('POST', `/repos/${owner}/${repo}/issues/${issueNumber}/labels`, token, { labels });
+}
+
+/**
  * POST /repos/{owner}/{repo}/issues/{issue_number}/comments 相当
  */
 function createComment(repoUrl, token, issueNumber, body) {
@@ -134,5 +143,5 @@ function addSubIssue(repoUrl, token, parentIssueNumber, subIssueId) {
 
 module.exports = {
   parseRepoUrl,
-  issues: { listForRepo, listAllForRepo, get, create, update, createComment, addSubIssue },
+  issues: { listForRepo, listAllForRepo, get, create, update, createComment, addSubIssue, addLabels },
 };

@@ -1,9 +1,9 @@
 'use strict';
 
-// BM-074: GitLab REST APIクライアント(読み取り専用)。
-// redmine-client.js(BM-072)と同じ型(外部依存なし、http/https両対応、GETのみ)で実装する。
+// BM-074: GitLab REST APIクライアント。書き込みは連携済みを示すラベルの追加(addIssueLabel、BT-542)だけ。
+// redmine-client.js(BM-072)と同じ型(外部依存なし、http/https両対応)で実装する。
 // 旧DB版(C:\shinano\dev\kiro\kiro-backlog-todo-db\backlog-dashboard\gitlab-api.js)のHTTP通信部分を
-// ベースにしているが、BM-069方針C(外部への書き戻しはしない)のためcreateIssue等は持ってこない。
+// ベースにしているが、createIssue等は持ってこない。
 //
 // 認証はPRIVATE-TOKENヘッダー。1リクエスト15秒でタイムアウト。
 // 受信はBuffer.concatしてからUTF-8でデコードする(日本語本文の文字化け対策)。
@@ -59,15 +59,15 @@ function request(url, { method = 'GET', headers = {} } = {}) {
 }
 
 /**
- * GitLab REST APIを呼ぶ共通ヘルパー(GETのみ)。ページング判定に使うため、
+ * GitLab REST APIを呼ぶ共通ヘルパー(methodは省略時GET)。ページング判定に使うため、
  * JSONボディだけでなくレスポンスヘッダーも返す(redmine-client.jsのcallRestとの違い)。
  * @param {string} host - 例: "https://gitlab.example.com"(末尾スラッシュなし)
  * @param {string} token - Personal Access Token
  * @param {string} apiPath - 例: "/api/v4/projects/45/issues?state=all"
  * @returns {Promise<{data: any, headers: object}>}
  */
-async function callRest(host, token, apiPath) {
-  const res = await request(`${host}${apiPath}`, { headers: { 'PRIVATE-TOKEN': token } });
+async function callRest(host, token, apiPath, method = 'GET') {
+  const res = await request(`${host}${apiPath}`, { method, headers: { 'PRIVATE-TOKEN': token } });
   if (res.statusCode < 200 || res.statusCode >= 300) {
     throw new Error(`GitLab APIエラー (${res.statusCode}): ${res.body.slice(0, 300)}`);
   }
@@ -150,7 +150,17 @@ async function fetchIssuesByIids(host, token, projectRef, iids) {
   return all;
 }
 
+/**
+ * issueにラベルを1つ追加する(BT-542)。add_labelsは既存のラベルを残す。
+ * トークンにapiスコープが必要(read_apiだと403になる)。
+ */
+async function addIssueLabel(host, token, projectRef, iid, label) {
+  const qs = new URLSearchParams({ add_labels: label });
+  await callRest(host, token, `/api/v4/projects/${encodeURIComponent(projectRef)}/issues/${encodeURIComponent(iid)}?${qs.toString()}`, 'PUT');
+}
+
 module.exports = {
+  addIssueLabel,
   fetchIssuesPage,
   fetchIssuesBatch,
   fetchIssuesByIids,

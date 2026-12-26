@@ -3536,6 +3536,11 @@ body {
   font-weight: 600;
 }
 
+.import-flag.is-elsewhere {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
 .import-stack {
   display: flex;
   flex-direction: column;

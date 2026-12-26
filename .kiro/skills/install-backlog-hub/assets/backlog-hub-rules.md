@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.44.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514、BM-184、BT-511、BT-519。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.45.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514、BM-184、BT-511、BT-519。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -154,6 +154,11 @@ AGENTS.md.sample（Git管理の唯一の正本）
     - **画面の初期値**: 外部でclosedは`done`、openで説明ありは`ready`、openで説明なし（タイトルだけ）は`todo`。行ごとの選択と、選択中の一括変更ができる。この初期値は画面だけのもので、APIで`statuses`を省略した場合は`todo`
     - **AIが取り込む場合の作法**: プレビューをユーザーに示す時に、付けるステータスも一緒に示して承認を得る
     - **【BT-519, API 2.44.0】100件の上限を撤廃**: `github-preview-issues`と`github-fetch-issues`は、GitHubのIssueを全ページ取得する（従来は新しい順の100件だけで、Pull Requestもその中に数えていた）。件数が多いリポジトリほど応答に時間がかかる
+  - **連携済みラベルの書き戻し（BT-542、API 2.45.0）**: 別の環境でも取込済みと分かるように、外部のissueへ固定ラベル`backlog-todo`を付ける。以下の各節の「書き戻しはしない」は、このラベルの追加を除く
+    - **付けるタイミング**: GitHubは取り込み（件名の`[XX-001]`・本文末尾のID・ラベル、BT-143のまま）、`github-create-issue`、`github-link-issue`（**ラベルの追加だけ**。件名・本文は変えない）。GitLabは`its-import`と`its-link-issue`で**ラベルの追加だけ**（トークンに`api`スコープが必要）。Redmineには何もしない
+    - **失敗しても取り込み・紐づけは成功**: `github-fetch-issues`・`its-import`は`warnings`（文字列の配列、GitLab/GitHubのラベル付けに失敗した分）、`github-link-issue`・`its-link-issue`は`warning`（文字列、失敗した時だけ）を返し、画面はダイアログで知らせる
+    - **別の環境で取込済み**: `github-preview-issues`・`its-preview`（GitLab）の各issueに`importedElsewhere`（ラベルがあるのに、この環境に紐づくタスクが無い）が付き、画面の「取込」列は「別環境で取込済」になる。選べば取り込める。紐づけを解除したりタスクを削除してもラベルは外さないため、その場合もこの表示になる
+    - **AIが取り込み・紐づけをする場合の作法**: 外部への書き込みを伴うので、対象を示して承認を得てから実行する。`importedElsewhere`のissueは、重複の恐れをユーザーに伝える
   - **既存タスクへの外部ITSチケットの紐づけ（BM-126、API 2.21.0。BM-164、API 2.31.0でGitLabにも対応）**: `POST /api/its-link-issue {taskId, source:"redmine"|"gitlab", issueKey, allowShared?, actor?}` → `{ok, source, issueKey, issueUrl, sharedWith}`。取り込み（新規タスクの作成）とは別に、**既にあるタスクへ、既存のRedmineチケット／GitLab issueを後から紐づける**（GitHubの`github-link-issue`に相当）。外部への書き戻しはしない
     - `issueKey`はチケット番号の数字（`#123`の`#`は除去される）。GitLabはissueの`iid`（プロジェクト内の連番）で、URLの`/-/issues/12`の`12`にあたる。そのワークスペースの、指定した`source`の接続設定（`its-settings`）が必須で、未設定は400。外部ITSのAPIで実在を確認してから保存する（存在しなければ404、外部ITS側の失敗は502）
     - **上書き可**: 同じタスクに既に紐づきがあれば、別のチケットで置き換わる（間違えた時の修正用）。**【BM-158, API 2.30.0】** 同じチケットが**別のタスク**にも紐づいている場合は、409 `already_linked`で確認を求める（旧仕様は400で拒否。論理削除済みのタスクは対象外）。`allowShared:true`を付けて再送すると共有して紐づく（下記「1つの外部issueを複数タスクで共有する」）

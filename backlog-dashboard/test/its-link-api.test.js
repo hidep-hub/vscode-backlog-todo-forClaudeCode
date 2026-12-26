@@ -198,7 +198,11 @@ async function startMockGitlabForLink() {
   const requests = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    requests.push({ method: req.method, path: url.pathname, token: req.headers['private-token'] });
+    requests.push({ method: req.method, path: url.pathname, token: req.headers['private-token'], addLabels: url.searchParams.get('add_labels') });
+    // BT-542: ラベル追加。iid 11だけは権限不足にして警告を確かめる
+    if (req.method === 'PUT') {
+      return url.pathname.endsWith('/11') ? sendJson(res, 403, { message: '403 Forbidden' }) : sendJson(res, 200, {});
+    }
     if (url.pathname === '/api/v4/projects/group%2Fproject/issues') {
       const iids = url.searchParams.getAll('iids[]').map(Number);
       return sendJson(res, 200, GITLAB_LINK_ISSUES.filter((i) => iids.includes(i.iid)));
@@ -213,7 +217,7 @@ async function startMockGitlabForLink() {
   return { server, requests, host: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(r)) };
 }
 
-test('its-link-issue links a GitLab issue, shares it only after confirmation, and never writes back (BM-164)', async (t) => {
+test('its-link-issue links a GitLab issue, shares it only after confirmation, and only adds the backlog label (BM-164, BT-542)', async (t) => {
   const sourceRoot = path.resolve(__dirname, '..');
   const fixtureRoot = fs.mkdtempSync(path.join(sourceRoot, '.api-test-'));
   const dataDir = path.join(fixtureRoot, 'data');
@@ -322,9 +326,14 @@ test('its-link-issue links a GitLab issue, shares it only after confirmation, an
     const taskE = await post(baseUrl, '/api/add-task', { title: 'タスクE', project: 'noconn', status: 'todo' });
     assert.equal((await post(baseUrl, '/api/its-link-issue', { taskId: taskE.body.id, source: 'gitlab', issueKey: '10' })).status, 400);
 
-    // 外部への書き戻しはしない: モックGitLabに届いたのは読み取り(GET)だけで、トークンはヘッダーで送っている
-    assert.ok(mockGitlab.requests.length > 0);
-    assert.ok(mockGitlab.requests.every((r) => r.method === 'GET'), `GET以外が送られた: ${JSON.stringify(mockGitlab.requests)}`);
+    // BT-542: 書き込みはラベル追加(PUT add_labels)だけ。トークンはヘッダーで送っている
+    const writes = mockGitlab.requests.filter((r) => r.method !== 'GET');
+    assert.ok(writes.length > 0);
+    assert.ok(writes.every((r) => r.method === 'PUT' && r.addLabels === 'backlog-todo'), `ラベル追加以外が送られた: ${JSON.stringify(writes)}`);
+    // ラベル付けに失敗しても紐づけは成立し、warningが返る
+    const failed = await post(baseUrl, '/api/its-link-issue', { taskId: taskAId, source: 'gitlab', issueKey: '11', allowShared: true });
+    assert.equal(failed.status, 200, JSON.stringify(failed.body));
+    assert.match(failed.body.warning, /#11 にラベル backlog-todo を付けられませんでした/);
     assert.ok(mockGitlab.requests.every((r) => r.token === 'mock-token'));
   } finally {
     if (child.exitCode === null && child.signalCode === null) {

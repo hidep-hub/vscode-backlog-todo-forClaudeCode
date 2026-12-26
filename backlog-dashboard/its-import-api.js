@@ -11,9 +11,10 @@
 //          ※BM-158: 1チケット:nタスクを許可したため、紐付いているタスクは importedTaskIds(配列、作成順)で返す。
 //            importedTaskId は互換のため先頭の1件(無ければnull)。
 //   POST /api/its-import {prefix, source, keys:[...], statuses?:{key: todo|ready|do|done}}
-//     -> { ok, added, skipped, errors }
+//     -> { ok, added, skipped, errors, warnings }
 //
-// BM-069方針: 外部への書き戻しはしない(読み取り専用)。取り込む項目は件名・説明・開始日・期日。
+// 外部への書き戻しは、GitLabの取り込んだissueへのラベル追加だけ(BT-542)。失敗してもwarningsに載せて成功扱い。
+// 取り込む項目は件名・説明・開始日・期日。
 // ステータスはstatusesで指定でき、省略時はtodo(BT-511)。doneは外部のクローズ日時を完了日にする。
 // プレビューには紐付いているタスクの実効ステータス importedTasks:[{id,status}] も付く。Redmineは取得した一覧の中だけparent.idで階層化する(方針D)。GitLabは
 // 階層化しない(方針F)。1回の読み込みは最大500件(100件x5ページ、決定事項4)。取り込みは選んだ
@@ -103,6 +104,8 @@ function toGitlabPreviewItem(issue, { importedMap }) {
     alreadyImported: importedMap.has(String(issue.iid)),
     importedTaskId: (importedMap.get(String(issue.iid)) || [])[0] || null,
     importedTaskIds: importedMap.get(String(issue.iid)) || [],
+    // BT-542: ラベルはあるがこのDBに紐づくタスクが無い = 別の環境で取り込んだ(紐づけた)issue
+    importedElsewhere: !importedMap.has(String(issue.iid)) && importStatus.hasBacklogLabel(issue),
     parentKey: null,
     childKeys: [],
   };
@@ -297,6 +300,7 @@ function createItsImportApi({ config, credentialsPath, getDb, tasksRepo, readReq
     let added = 0;
     let skipped = 0;
     const errors = [];
+    const warnings = [];
 
     for (const issue of fetchedIssues) {
       const key = String(issue.iid);
@@ -321,10 +325,16 @@ function createItsImportApi({ config, credentialsPath, getDb, tasksRepo, readReq
         added++;
       } catch (e) {
         errors.push({ key, message: e.message });
+        continue;
+      }
+      try {
+        await gitlabClient.addIssueLabel(conn.host, conn.token, conn.projectRef, issue.iid, importStatus.BACKLOG_LINK_LABEL);
+      } catch (e) {
+        warnings.push(importStatus.labelWarning('GitLab', key, e.message));
       }
     }
 
-    sendJson(res, 200, { ok: true, added, skipped, errors });
+    sendJson(res, 200, { ok: true, added, skipped, errors, warnings });
     if (added > 0) onChange();
   }
 
