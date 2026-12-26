@@ -317,7 +317,7 @@ function refreshCsvExportTargets() {
   const names = Object.keys(fileMap).sort((a, b) => a.localeCompare(b, 'ja', { sensitivity: 'base' }));
   select.innerHTML = '';
   select.appendChild(new Option('全ワークスペース', ''));
-  for (const name of names) select.appendChild(new Option(name, fileMap[name]));
+  for (const name of names) select.appendChild(new Option(workspaceLabel(name), fileMap[name]));
   const currentFile = (typeof currentFilter !== 'undefined' && currentFilter && fileMap[currentFilter]) || '';
   select.value = currentFile;
 }

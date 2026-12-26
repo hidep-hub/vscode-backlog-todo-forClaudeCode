@@ -738,7 +738,7 @@ async function showWeeklyPane(container) {
   const initialStatuses = savedStatuses.length ? savedStatuses : ['done', 'do'];
   $('#weekly-workspaces').innerHTML = weeklyMeta.workspaces.map(w => `
     <div class="weekly-ws-item">
-      <label title="${escapeHtml(`${w.prefix ? `${w.prefix} ` : ''}${w.name}`)}"><input type="checkbox" value="${escapeHtml(w.file)}"${initial.includes(w.file) ? ' checked' : ''}><span class="weekly-ws-name">${escapeHtml(w.prefix ? `${w.prefix} ` : '')}${escapeHtml(w.name)}</span></label>
+      <label title="${escapeHtml(`${w.name}${w.prefix ? ` (${w.prefix})` : ''}`)}"><input type="checkbox" value="${escapeHtml(w.file)}"${initial.includes(w.file) ? ' checked' : ''}><span class="weekly-ws-name">${escapeHtml(w.name)}${escapeHtml(w.prefix ? ` (${w.prefix})` : '')}</span></label>
       <div class="weekly-ws-badges" data-ws="${escapeHtml(w.file)}"></div>
     </div>`).join('');
   $('#weekly-statuses').innerHTML = WEEKLY_STATUSES.map(([code, label]) => `

@@ -646,8 +646,8 @@ function renderActivityControls() {
   const workspaceMap = (typeof currentBoardData !== 'undefined' && currentBoardData && currentBoardData.workspaceMap) || {};
   const names = new Set([...Object.keys(workspaceMap), ...Object.keys(byProject)]);
   if (activityProjectFilter) names.add(activityProjectFilter);
-  const options = [{ value: '', label: `すべてのワークスペース (${exceptProject.length})` }]
-    .concat([...names].sort((a, b) => a.localeCompare(b, 'ja')).map(p => ({ value: p, label: `${p} (${byProject[p] || 0})` })));
+  const options = [{ value: '', label: `すべてのワークスペース ${exceptProject.length}件` }]
+    .concat([...names].sort((a, b) => a.localeCompare(b, 'ja')).map(p => ({ value: p, label: `${workspaceLabel(p)} ${byProject[p] || 0}件` })));
   selectEl.innerHTML = options.map(o =>
     `<option value="${escapeHtml(o.value)}"${o.value === activityProjectFilter ? ' selected' : ''}>${escapeHtml(o.label)}</option>`
   ).join('');

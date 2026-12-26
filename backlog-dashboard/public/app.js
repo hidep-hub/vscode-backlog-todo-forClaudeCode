@@ -711,12 +711,19 @@ if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEven
 // BT-360: ワークスペース選択に「＋ 新規作成」を追加。この値を選んだ時だけ作成フォームを出す
 const NEW_WORKSPACE_VALUE = '__new__';
 
+// BT-538: ワークスペースを選ぶ一覧の表示名。似た名前を区別できるよう識別子を後ろに付ける
+// (前に付けると先頭文字ジャンプが効かなくなる)。値(value)には使わず、表示だけに使う
+function workspaceLabel(name) {
+  const prefixMap = (currentBoardData && currentBoardData.projectPrefixMap) || {};
+  return prefixMap[name] ? `${name} (${prefixMap[name]})` : name;
+}
+
 function populateSettingsWorkspaceSelect(selected) {
   const workspaceMap = (currentBoardData && currentBoardData.workspaceMap) || {};
   const names = Object.keys(workspaceMap).sort();
   settingsWorkspaceEl.innerHTML = `<option value="">（未選択）</option>` +
     `<option value="${HOME_VALUE}">HOME（ワークスペース一覧）</option>` +
-    names.map(name => `<option value="${name}">${name}</option>`).join('') +
+    names.map(name => `<option value="${name}">${escapeHtml(workspaceLabel(name))}</option>`).join('') +
     `<option value="${NEW_WORKSPACE_VALUE}">＋ 新規作成</option>`;
   const valid = names.includes(selected) || selected === NEW_WORKSPACE_VALUE || selected === HOME_VALUE;
   settingsWorkspaceEl.value = valid ? selected : '';
@@ -3543,7 +3550,8 @@ function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, inc
     const rows = rowsData();
     const selectedIdx = rows.findIndex(r => r.value === currentValue());
     const selected = rows[selectedIdx] || rows[0];
-    triggerLabelEl.textContent = selected.label;
+    // ホーム/All Projects/新規作成の行はprefixを持たないので、そのままのラベルになる
+    triggerLabelEl.textContent = workspaceLabel(selected.label);
     const headerHtml = `<tr class="ws-filter-col-header" role="presentation">
       <th class="ws-filter-row-name"></th>
       <th class="ws-filter-col-label">DO</th>
@@ -3557,7 +3565,7 @@ function createWsFilterDropdown({ wrapEl, triggerEl, triggerLabelEl, menuEl, inc
       const c = r.counts || {};
       const countsHtml = r.isAction ? '<td colspan="4"></td>' : `<td class="ws-filter-row-count">${c.do || ''}</td><td class="ws-filter-row-count">${c.ready || ''}</td><td class="ws-filter-row-count">${c.todo || ''}</td><td class="ws-filter-row-count">${c.done || ''}</td>`;
       return `<tr class="${cls}" role="option" aria-selected="${isSelected}" data-index="${i}" tabindex="-1">
-        <td class="ws-filter-row-name">${escapeHtml(r.label)}</td>${countsHtml}
+        <td class="ws-filter-row-name">${escapeHtml(workspaceLabel(r.label))}</td>${countsHtml}
       </tr>`;
     }).join('');
     menuEl.innerHTML = `<table class="ws-filter-table"><tbody>${headerHtml}${rowsHtml}</tbody></table>`;
@@ -8714,7 +8722,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
     : `<div class="settings-group"><label>説明</label><textarea id="edit-task-description" rows="6" placeholder="説明を入力">${escapeHtml(descValue)}</textarea></div>`;
   const projects = (currentBoardData && currentBoardData.projects) || [];
   const projectOptions = projects.map(project =>
-    `<option value="${escapeHtml(project)}"${project === item.project ? ' selected' : ''}>${escapeHtml(project)}</option>`
+    `<option value="${escapeHtml(project)}"${project === item.project ? ' selected' : ''}>${escapeHtml(workspaceLabel(project))}</option>`
   ).join('');
 
   // BM-110: 単発タスクでも親を指定していれば、子タスク詳細と同じ見た目のパンくずを
@@ -11262,7 +11270,7 @@ function openMovePicker(idsOverride, isChild) {
   } else {
     listEl.innerHTML = candidates.map(name => {
       return `<div class="parent-picker-item" data-file="${escapeHtml(projectFileMap[name])}">
-        <span class="parent-picker-item-title">${escapeHtml(name)}</span>
+        <span class="parent-picker-item-title">${escapeHtml(workspaceLabel(name))}</span>
       </div>`;
     }).join('');
     listEl.querySelectorAll('.parent-picker-item').forEach(el => {
@@ -11797,7 +11805,7 @@ function openAddTaskForm(defaultStatus, defaultProject, parentId, defaults) {
     for (const p of currentBoardData.projects) {
       const opt = document.createElement('option');
       opt.value = p;
-      opt.textContent = p;
+      opt.textContent = workspaceLabel(p);
       projectSelect.appendChild(opt);
     }
   }
