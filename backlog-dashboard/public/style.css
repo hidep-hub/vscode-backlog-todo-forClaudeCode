@@ -4863,6 +4863,14 @@ body {
   cursor: not-allowed;
 }
 
+/* BT-526: 全体設定のチェックボックス。.settings-group label / input の指定を打ち消す */
+.settings-group .settings-check { display: flex; align-items: center; gap: 8px; cursor: pointer; text-transform: none; letter-spacing: normal; }
+.settings-group .settings-check input { width: auto; margin: 0; }
+
+/* BT-526: タイトル欄の横の追加ボタン。高さは入力欄に合わせて伸ばす */
+.add-task-title-row { display: flex; gap: 8px; align-items: stretch; }
+.add-task-title-row input { flex: 1; min-width: 0; }
+.add-task-title-row .add-task-submit { width: auto; flex: none; padding: 0 18px; white-space: nowrap; }
 
 /* --- Mini board add button (smaller) --- */
 .add-task-btn-mini {

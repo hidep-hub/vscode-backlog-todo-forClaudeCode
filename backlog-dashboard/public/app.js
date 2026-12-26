@@ -413,6 +413,11 @@ function saveSettings(settings) {
   localStorage.setItem('backlog-dashboard-settings', JSON.stringify(settings));
 }
 
+// BT-526: スマート追加。タイトル欄のEnterだけで追加・保存する(既定ON)。OFFならボタンに移ってから実行する
+function isSmartAddEnabled() {
+  return loadSettings().smartAdd !== false;
+}
+
 // --- カード文字サイズ S/M/L (BT-339, localStorageに保存。Lが従来の通常カード) ---
 const CARD_SIZES = ['s', 'm', 'l'];
 
@@ -3598,6 +3603,7 @@ selectModeBtn.addEventListener('click', () => {
 
 const settingsCardSizeEl = document.getElementById('settings-card-size');
 const settingsDescriptionZoomEl = document.getElementById('settings-description-zoom');
+const settingsSmartAddEl = document.getElementById('settings-smart-add');
 
 // 全体設定タブを開いた時に、各欄へ現在値を反映する（BT-428）
 function populateGlobalSettings() {
@@ -3606,7 +3612,15 @@ function populateGlobalSettings() {
   settingsCardSizeEl.value = document.documentElement.getAttribute('data-card-size') || 'l';
   settingsDescriptionZoomEl.value = String(getDescriptionZoom());
   applyCardCommentFromSettings();
+  settingsSmartAddEl.checked = isSmartAddEnabled();
 }
+
+// BT-526: スマート追加のON/OFF
+settingsSmartAddEl.addEventListener('change', () => {
+  const settings = loadSettings();
+  settings.smartAdd = settingsSmartAddEl.checked;
+  saveSettings(settings);
+});
 
 // BT-464: 全体設定からも、既存のヘッダ文字サイズ操作と同じ保存値を変更できる。
 settingsCardSizeEl.addEventListener('change', () => {
@@ -8547,7 +8561,10 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
         <div class="detail-main">
           <div class="settings-group">
             <label>タイトル</label>
-            <input type="text" id="edit-task-title" value="${escapeHtml(item.title)}">
+            <div class="add-task-title-row">
+              <input type="text" id="edit-task-title" value="${escapeHtml(item.title)}">
+              <button type="button" class="add-task-submit" id="edit-task-save-inline">保存</button>
+            </div>
           </div>
           ${descField}
         </div>
@@ -8621,6 +8638,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
   const completedTimeInput = body.querySelector('#edit-task-completed-time');
   const errorEl = body.querySelector('.edit-task-error');
   const saveBtn = body.querySelector('#edit-task-save');
+  const inlineSaveBtn = body.querySelector('#edit-task-save-inline'); // BT-526: タイトル欄の横の保存ボタン
   const cancelBtn = body.querySelector('#edit-task-cancel');
 
   cancelBtn.addEventListener('click', () => renderFn(item));
@@ -8661,6 +8679,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
   const updateSaveState = () => {
     const current = readFormValues();
     saveBtn.disabled = !hasFormChanged(initialValues, current);
+    inlineSaveBtn.disabled = saveBtn.disabled;
   };
   // BT-168: 編集中に変更がある間は背景クリックで閉じない。フォームが破棄済み（キャンセル・保存後）なら対象外
   const overlayEl = body.closest('.modal-overlay');
@@ -8684,6 +8703,12 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
       dueDateInput.value = btn.dataset.date;
       updateSaveState(); // valueの直接代入ではchangeが発火しないため明示的に再判定する
     });
+  });
+
+  // BT-526: 横のボタンとタイトル欄のEnterは、下の保存ボタンと同じ処理にする(押せない間は何もしない)
+  inlineSaveBtn.addEventListener('click', () => saveBtn.click());
+  titleInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && isSmartAddEnabled()) saveBtn.click(); // 日本語変換の確定では保存しない
   });
 
   saveBtn.addEventListener('click', async () => {
@@ -8723,6 +8748,8 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
     saveBtn.disabled = true;
     const originalLabel = saveBtn.textContent;
     saveBtn.textContent = '保存中...';
+    inlineSaveBtn.disabled = true;
+    inlineSaveBtn.textContent = '保存中...';
     try {
       const resp = await fetch('/api/update-task', {
         method: 'POST',
@@ -8827,6 +8854,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
       // BM-054: renderFn()で表示モードに戻った場合はこのボタンはDOMから外れているため無害、
       // エラーで同じフォームに留まる場合は再度押せるように戻す
       saveBtn.textContent = originalLabel;
+      inlineSaveBtn.textContent = originalLabel;
       updateSaveState(); // BT-367: 失敗時は差分が残っているので有効に戻り、成功時はDOMごと破棄される
     }
   });
@@ -11345,7 +11373,10 @@ function getOrCreateAddForm() {
         <div class="detail-main">
           <div class="settings-group">
             <label>タイトル</label>
-            <input type="text" id="add-task-title" placeholder="やりたいことを一言で">
+            <div class="add-task-title-row">
+              <input type="text" id="add-task-title" placeholder="やりたいことを一言で">
+              <button type="button" class="add-task-submit" id="add-task-submit-inline">追加</button>
+            </div>
           </div>
           <div class="settings-group">
             <label>説明（任意）</label>
@@ -11424,6 +11455,8 @@ function getOrCreateAddForm() {
   closeOnEscape(addFormEl, 'modal-visible', closeAddForm);
 
   addFormEl.querySelector('#add-task-submit').addEventListener('click', submitAddTask);
+  // BT-526: タイトル欄の横の追加ボタン(タイトル → TAB → Enter で登録できる)
+  addFormEl.querySelector('#add-task-submit-inline').addEventListener('click', submitAddTask);
   // BT-395: タグはワークスペース単位のため、ワークスペースを変えたら選択済みタグをクリアする
   addFormEl.querySelector('#add-task-project').addEventListener('change', () => resetAddFormTags(addFormEl));
   // BT-432: 親タスクの候補は選択中ワークスペースのもの。親を選んだらワークスペースを親に合わせて固定する
@@ -11435,7 +11468,7 @@ function getOrCreateAddForm() {
 
   // Enterキーで送信（タイトル未入力時はsubmitAddTask側で弾かれる）
   addFormEl.querySelector('#add-task-title').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') submitAddTask();
+    if (e.key === 'Enter' && !e.isComposing && isSmartAddEnabled()) submitAddTask(); // BT-526: 日本語変換の確定では送信しない
   });
   // BT-367: タイトルが入力されている時だけ「追加」を押せるようにする
   addFormEl.querySelector('#add-task-title').addEventListener('input', updateAddSubmitState);
@@ -11476,9 +11509,15 @@ function syncAddFormCompletedFields() {
   updateAddSubmitState();
 }
 
+// BT-526: 追加ボタンはタイトル欄の横とフォーム下部の2つ。状態と表示は常にそろえる
+function addSubmitButtons(form) {
+  return form.querySelectorAll('#add-task-submit, #add-task-submit-inline');
+}
+
 function updateAddSubmitState() {
   const form = getOrCreateAddForm();
-  form.querySelector('#add-task-submit').disabled = !form.querySelector('#add-task-title').value.trim();
+  const disabled = !form.querySelector('#add-task-title').value.trim();
+  addSubmitButtons(form).forEach((btn) => { btn.disabled = disabled; });
 }
 
 // BT-432: 親タスク欄の値に合わせて、見出し・ワークスペース選択（親があれば親のワークスペースに固定）を更新する
@@ -11589,9 +11628,8 @@ async function submitAddTask() {
   }
 
   // BM-054: 送信中はボタンをdisabled化し、処理中であることを示す(連打による多重送信を防ぐ)
-  submitBtn.disabled = true;
   const originalLabel = submitBtn.textContent;
-  submitBtn.textContent = '追加中...';
+  addSubmitButtons(form).forEach((btn) => { btn.disabled = true; btn.textContent = '追加中...'; });
   try {
     const body = { title, project, status, origin: 'user' };
     if (description) body.description = description;
@@ -11651,7 +11689,7 @@ async function submitAddTask() {
     errorEl.style.display = 'block';
   } finally {
     // closeAddForm()が呼ばれても次回オープン時に同じDOMを再利用するため、ここで必ず戻す
-    submitBtn.textContent = originalLabel;
+    addSubmitButtons(form).forEach((btn) => { btn.textContent = originalLabel; });
     updateAddSubmitState();
   }
 }
