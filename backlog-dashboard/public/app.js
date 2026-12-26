@@ -8757,13 +8757,13 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
               <option value="done"${item.statusCode === 'done' ? ' selected' : ''}>DONE</option>
             </select>
           </div>
-          ${item.statusCode === 'done' ? `<div class="settings-group" id="edit-task-completed-group">
+          <div class="settings-group" id="edit-task-completed-group"${item.statusCode === 'done' ? '' : ' style="display:none;"'}>
             <label>完了日時</label>
             <div class="add-task-completed-row">
               ${renderDateFieldHtml('edit-task-completed-date', item.completedDate || '')}
               <input type="time" id="edit-task-completed-time" class="time-field" value="${escapeHtml((item.completedTs || '').slice(0, 5))}">
             </div>
-          </div>` : ''}
+          </div>
           <div class="settings-group">
             <label>カテゴリ（任意）</label>
             <div class="category-select-row">
@@ -8847,6 +8847,22 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
     completedTime: completedTimeInput ? completedTimeInput.value : '',
   });
   const initialValues = readFormValues();
+  // BT-537: DONE以外からDONEを選んだら完了日時欄を出し、現在日時(JST)を入れる。DONE以外に戻したら空にする
+  let savedStatus = item.statusCode; // サーバー上の現在のステータス（保存の途中経過に合わせて更新する）
+  let completedPrefill = '';
+  const completedGroupEl = body.querySelector('#edit-task-completed-group');
+  statusInput.addEventListener('change', () => {
+    const isDone = statusInput.value === 'done';
+    completedGroupEl.style.display = isDone ? '' : 'none';
+    if (savedStatus === 'done') return;
+    const now = isDone ? new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).format(new Date()) : '';
+    const [date = '', time = ''] = now.split(' ');
+    completedDateInput.value = date;
+    completedTimeInput.value = time;
+    completedPrefill = now;
+  });
   const updateSaveState = () => {
     const current = readFormValues();
     saveBtn.disabled = !hasFormChanged(initialValues, current);
@@ -8900,7 +8916,10 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
       dueDate: dueDateInput.value,
     };
     if (descInput) payload.description = descInput.value;
-    if (completedDateInput) {
+    // 新しくDONEにする場合、サーバーはDONEになった後でないとcompletedAtを受け付けないので後から送る。
+    // 初期値のままなら送らず、サーバーがDONEにした時刻を使う
+    let completedAtAfterStatus = '';
+    if (statusInput.value === 'done') {
       if (!completedDateInput.value) {
         errorEl.textContent = '完了日時を入力してね';
         errorEl.style.display = 'block';
@@ -8912,7 +8931,11 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
         errorEl.style.display = 'block';
         return;
       }
-      payload.completedAt = completedAt;
+      if (savedStatus === 'done') {
+        payload.completedAt = completedAt;
+      } else if (`${completedDateInput.value} ${completedTimeInput.value}` !== completedPrefill) {
+        completedAtAfterStatus = completedAt;
+      }
     }
 
     // BM-054: 送信中はボタンをdisabled化し、処理中であることを示す(連打による多重送信を防ぐ)
@@ -8969,7 +8992,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
         item.parentId = newParentId || undefined;
         item.parentTitle = newParent ? newParent.title : undefined;
       }
-      if (statusInput.value !== item.statusCode) {
+      if (statusInput.value !== savedStatus) {
         const statusResp = await fetch('/api/update-status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -8978,6 +9001,20 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
         const statusData = await statusResp.json();
         if (!statusResp.ok) {
           errorEl.textContent = `ステータス更新に失敗したよ: ${statusData.error || ''}`;
+          errorEl.style.display = 'block';
+          return;
+        }
+        savedStatus = statusInput.value; // 以降の失敗で再保存する時は、DONE済みとして扱う
+      }
+      if (completedAtAfterStatus) {
+        const completedResp = await fetch('/api/update-task', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId: item.id, completedAt: completedAtAfterStatus }),
+        });
+        const completedData = await completedResp.json();
+        if (!completedResp.ok) {
+          errorEl.textContent = `完了日時の保存に失敗したよ: ${completedData.error || ''}`;
           errorEl.style.display = 'block';
           return;
         }
@@ -9005,7 +9042,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
       item.assignee = assigneeInput.value.trim() || null;
       item.startDate = startDateInput.value || null;
       item.dueDate = dueDateInput.value || null;
-      if (completedDateInput) {
+      if (statusInput.value === 'done') {
         item.completedDate = completedDateInput.value;
         item.completedTs = `${completedTimeInput.value || '00:00'}:00`;
       }
