@@ -24,6 +24,8 @@ const { createCategoriesApi } = require('./categories-api');
 const { createItsSettingsApi } = require('./its-settings-api');
 const { createItsImportApi } = require('./its-import-api');
 const importStatus = require('./db/import-status');
+// GitHub Issue⇔Backlogタスクの紐付けを示す固定ラベル(BT-143)
+const { BACKLOG_LINK_LABEL } = importStatus;
 const { createItsLinkApi } = require('./its-link-api');
 const { createRulesApi } = require('./rules-sync-api');
 const { createRecentCommitsApi } = require('./recent-commits-api');
@@ -653,8 +655,6 @@ function syncCompletionToGithub(prefix, task, commitHashes, plan = { shared: fal
   finished.catch(e => console.error(`[github-sync] Failed to sync completion for ${task.display_id}:`, e.message));
 }
 
-// GitHub Issue⇔Backlogタスクの紐付けを示す固定ラベル(BT-143)
-const BACKLOG_LINK_LABEL = 'backlog-todo';
 const BACKLOG_FOOTER_SEPARATOR = '---';
 
 /**
@@ -676,7 +676,7 @@ function appendBacklogFooter(body, taskId) {
 /**
  * 取り込んだGitHub Issue側に、確定したBacklogタスクIDを書き戻す(BT-143)。
  * labelsはPATCHで渡すと既存ラベルが上書きされるため、既存ラベル名に合成してから渡す。
- * 失敗してもタスク自体の取り込みは既に成功しているため、ログのみでスキップする。
+ * 失敗してもタスク自体の取り込みは既に成功しているため、警告文を返すだけにする(BT-542)。成功ならnull。
  */
 async function writeBacklogLinkToGithubIssue(creds, issue, taskId) {
   const existingLabels = (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name)).filter(Boolean);
@@ -687,8 +687,10 @@ async function writeBacklogLinkToGithubIssue(creds, issue, taskId) {
       body: appendBacklogFooter(issue.body, taskId),
       labels,
     });
+    return null;
   } catch (e) {
     console.error(`[github-fetch-issues] Failed to write backlog link back to issue #${issue.number}:`, e.message);
+    return importStatus.labelWarning('GitHub', issue.number, e.message);
   }
 }
 
@@ -1796,10 +1798,17 @@ function serveStatic(req, res) {
       }
 
       githubClient.issues.get(creds.repoUrl, creds.token, normalizedNumber)
-        .then((issue) => {
+        .then(async (issue) => {
           tasksRepo.setGithubLink(db, taskId, issue.number, issue.html_url, actor);
+          // BT-542: 紐づけたIssueにもラベルを付ける。失敗しても紐づけは成立させ、警告を返す
+          let warning;
+          try {
+            await githubClient.issues.addLabels(creds.repoUrl, creds.token, issue.number, [BACKLOG_LINK_LABEL]);
+          } catch (e) {
+            warning = importStatus.labelWarning('GitHub', issue.number, e.message);
+          }
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: true, issueNumber: issue.number, issueUrl: issue.html_url, sharedWith }));
+          res.end(JSON.stringify({ ok: true, issueNumber: issue.number, issueUrl: issue.html_url, sharedWith, warning }));
           broadcastUpdate();
         })
         .catch((e) => {
@@ -1897,6 +1906,8 @@ function serveStatic(req, res) {
           importedTaskId: (existingNumberToTaskIds.get(String(issue.number)) || [])[0] || null,
           importedTaskIds: existingNumberToTaskIds.get(String(issue.number)) || [],
           importedTasks: importStatus.describeLinkedTasks(db, existingNumberToTaskIds.get(String(issue.number))),
+          // BT-542: ラベルはあるがこのDBに紐づくタスクが無い = 別の環境で取り込んだ(紐づけた)Issue
+          importedElsewhere: !existingNumberToTaskIds.has(String(issue.number)) && importStatus.hasBacklogLabel(issue),
           childIssueNumbers: parseTaskListChildren(issue.body),
         }));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1970,6 +1981,11 @@ function serveStatic(req, res) {
           let targetIssues = selectedNumbers ? allIssues.filter((i) => selectedNumbers.has(String(i.number))) : allIssues;
           let added = 0;
           let skipped = 0;
+          const warnings = [];
+          const writeBack = async (issue, taskId) => {
+            const warning = await writeBacklogLinkToGithubIssue(creds, issue, taskId);
+            if (warning) warnings.push(warning);
+          };
           for (const issue of targetIssues) {
             if (allChildNumbers.has(issue.number)) continue; // 子issueは親の取り込み時に一括で処理する
             if (existingNumbers.has(String(issue.number))) { skipped++; continue; }
@@ -1987,7 +2003,7 @@ function serveStatic(req, res) {
             } catch (e) { continue; }
             added++;
             // 取り込んだGitHub Issue側にも確定したBacklog番号を書き戻す(BT-143)
-            await writeBacklogLinkToGithubIssue(creds, issue, created.display_id);
+            await writeBack(issue, created.display_id);
 
             // task listで紐付いた子issueを親の直下に一括取り込み
             for (const childNumber of parseTaskListChildren(issue.body)) {
@@ -2008,11 +2024,11 @@ function serveStatic(req, res) {
                 });
               } catch (e) { continue; }
               added++;
-              await writeBacklogLinkToGithubIssue(creds, childIssue, childCreated.display_id);
+              await writeBack(childIssue, childCreated.display_id);
             }
           }
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: true, added, skipped }));
+          res.end(JSON.stringify({ ok: true, added, skipped, warnings }));
           if (added > 0) broadcastUpdate();
         })
         .catch((e) => {

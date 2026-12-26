@@ -7,6 +7,19 @@ const tasksRepo = require('./tasks-repo');
 
 const STATUS_CODES = ['todo', 'ready', 'do', 'done'];
 
+// 外部issueがbacklogに取り込み/紐づけ済みであることを示す固定ラベル(BT-143、GitLabはBT-542)
+const BACKLOG_LINK_LABEL = 'backlog-todo';
+
+/** issueに固定ラベルが付いているか。GitHubは[{name}]、GitLabは[string]で返る。 */
+function hasBacklogLabel(issue) {
+  return (issue.labels || []).some((l) => (typeof l === 'string' ? l : l.name) === BACKLOG_LINK_LABEL);
+}
+
+/** ラベル付けに失敗した時に画面へ出す警告文(BT-542)。 */
+function labelWarning(service, issueKey, reason) {
+  return `${service} issue #${issueKey} にラベル ${BACKLOG_LINK_LABEL} を付けられませんでした: ${reason}`;
+}
+
 /**
  * 取り込みリクエストの statuses({issueキー: status code})を検証する。
  * 省略時は空(=すべてtodo)。
@@ -39,4 +52,4 @@ function describeLinkedTasks(db, displayIds) {
   });
 }
 
-module.exports = { STATUS_CODES, parseStatuses, toCompletedAt, describeLinkedTasks };
+module.exports = { BACKLOG_LINK_LABEL, hasBacklogLabel, labelWarning, STATUS_CODES, parseStatuses, toCompletedAt, describeLinkedTasks };

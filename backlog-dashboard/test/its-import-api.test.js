@@ -237,8 +237,15 @@ const GITLAB_ISSUES = [
 ];
 
 async function startMockGitlab() {
+  const labeled = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
+    // BT-542: ラベル追加。iid 12だけは権限不足にする
+    if (req.method === 'PUT') {
+      if (url.pathname.endsWith('/12')) return sendJson(res, 403, { message: '403 Forbidden' });
+      labeled.push([url.pathname.split('/').pop(), url.searchParams.get('add_labels')]);
+      return sendJson(res, 200, {});
+    }
     if (url.pathname === '/api/v4/projects/group%2Fproject/issues') {
       const iidParams = url.searchParams.getAll('iids[]').map(Number);
       if (iidParams.length > 0) {
@@ -254,10 +261,10 @@ async function startMockGitlab() {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
-  return { server, host: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(r)) };
+  return { server, labeled, host: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(r)) };
 }
 
-test('its-preview/its-import work end to end against a mocked GitLab (no hierarchy, read-only)', async (t) => {
+test('its-preview/its-import work end to end against a mocked GitLab (no hierarchy, label write-back)', async (t) => {
   const sourceRoot = path.resolve(__dirname, '..');
   const fixtureRoot = fs.mkdtempSync(path.join(sourceRoot, '.api-test-'));
   const dataDir = path.join(fixtureRoot, 'data');
@@ -318,6 +325,8 @@ test('its-preview/its-import work end to end against a mocked GitLab (no hierarc
     assert.equal(issue12.parentKey, null);
     assert.deepEqual(issue12.childKeys, []);
     assert.equal(issue12.alreadyImported, false);
+    // BT-542: ラベルが無く、紐づくタスクも無いissueは「別の環境で取込済み」ではない
+    assert.equal(issue12.importedElsewhere, false);
     // BM-099: 担当者・バージョン表示はRedmineタブのみの対象。GitLabは常にnull
     assert.equal(issue12.assignee, null);
     assert.equal(issue12.version, null);
@@ -338,6 +347,10 @@ test('its-preview/its-import work end to end against a mocked GitLab (no hierarc
     assert.equal(imported.body.added, 3, JSON.stringify(imported.body));
     assert.equal(imported.body.skipped, 0);
     assert.deepEqual(imported.body.errors, []);
+    // BT-542: 取り込んだissueにラベルを付け、失敗した分はwarningsに載せる(取り込みは成功)
+    assert.deepEqual(mockGitlab.labeled.sort(), [['10', 'backlog-todo'], ['11', 'backlog-todo']]);
+    assert.equal(imported.body.warnings.length, 1);
+    assert.match(imported.body.warnings[0], /#12 /);
 
     const board = await get(baseUrl, '/api/board?workspace=test');
     const allItems = board.body.columns.flatMap((c) => c.items);

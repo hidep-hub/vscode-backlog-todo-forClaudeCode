@@ -4,7 +4,7 @@
 // GitHubの/api/github-link-issue(server.js)と同じ骨格だが、保存先はtasks.github_issue_*列ではなく
 // BM-071のtask_external_linksテーブル(externalLinksRepo)。
 //   POST /api/its-link-issue {taskId, source, issueKey, allowShared?, actor?}
-//     -> { ok, source, issueKey, issueUrl, sharedWith }
+//     -> { ok, source, issueKey, issueUrl, sharedWith, warning? }
 // BT-470: 紐づけ/解除は履歴(external_link_added/removed)に記録する。解除は POST /api/its-unlink-issue。
 //
 // スコープ(ユーザー合意事項、BM-126):
@@ -14,7 +14,7 @@
 //
 // BM-164: GitLabの個別紐づけに対応した(source: 'gitlab')。キーはissueのiid(プロジェクト内連番)で、
 // 実在確認は取り込み(BM-074)と同じgitlab-client.fetchIssuesByIidsを使い、URLはGitLabが返すweb_urlを保存する。
-// 外部への書き戻しはしない(読み取りのみ)。作成はGitHubだけ(BM-160の合意事項)。
+// 外部への書き戻しは、GitLabの紐づけたissueへのラベル追加だけ(BT-542)。作成はGitHubだけ(BM-160の合意事項)。
 //
 // BM-158: 1チケット:nタスクを許可する。ただし打ち間違いが黙って通らないよう、既に別タスクへ
 // 紐づいているチケットは409 already_linked(linkedTaskIds付き)で止め、呼び出し側が
@@ -25,6 +25,7 @@ const redmineClient = require('./redmine-client');
 const gitlabClient = require('./gitlab-client');
 const itsCredentials = require('./its-credentials');
 const externalLinksRepo = require('./db/external-links-repo');
+const importStatus = require('./db/import-status');
 
 const SUPPORTED_SOURCES = ['redmine', 'gitlab'];
 
@@ -149,7 +150,17 @@ function createItsLinkApi({ config, credentialsPath, getDb, tasksRepo, readReque
       throw e;
     }
 
-    sendJson(res, 200, { ok: true, source, issueKey: found.key, issueUrl: found.url, sharedWith });
+    // BT-542: GitLabは紐づけたissueにラベルを付ける。失敗しても紐づけは成立させ、警告を返す
+    let warning;
+    if (source === 'gitlab') {
+      try {
+        await gitlabClient.addIssueLabel(conn.host, conn.token, conn.projectRef, found.key, importStatus.BACKLOG_LINK_LABEL);
+      } catch (e) {
+        warning = importStatus.labelWarning(adapter.label, found.key, e.message);
+      }
+    }
+
+    sendJson(res, 200, { ok: true, source, issueKey: found.key, issueUrl: found.url, sharedWith, warning });
     onChange();
   }
 

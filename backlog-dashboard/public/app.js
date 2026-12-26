@@ -1322,9 +1322,17 @@ function markImportedTasks(issues, keys, keyOf) {
   if (lastBoardData) renderBoard(lastBoardData);
 }
 
-// カード(または子の行)にNEWマークとハイライトを付ける
-function decorateImportedCard(el, taskId) {
-  if (!isNewImport(taskId)) return;
+// BT-542: 取り込みは成功したがラベルを付けられなかったissueを知らせる(件数が多い時は先頭の5件)
+function showImportWarnings(warnings) {
+  if (!warnings || warnings.length === 0) return;
+  const rest = warnings.length > 5 ? `\nほか${warnings.length - 5}件` : '';
+  showAlert(`取り込みは完了したよ。\n${warnings.slice(0, 5).join('\n')}${rest}`);
+}
+
+// カード(または子の行)にNEWマークを付ける。DONEのタスクには出さない(BT-541)
+function decorateImportedCard(el, task) {
+  const taskId = task.id;
+  if (task.statusCode === 'done' || !isNewImport(taskId)) return;
   const title = el.querySelector('.card-title, .list-child-title');
   if (title) title.insertAdjacentHTML('afterbegin', `<span class="import-new-mark" data-new-id="${escapeHtml(taskId)}">NEW</span>`);
 }
@@ -1381,7 +1389,7 @@ const IMPORT_COLS_GITHUB = [
   { key: 'id', label: '#', width: '64px' },
   IMPORT_COL_TITLE,
   { key: 'state', label: '状態', width: '72px' },
-  { key: 'imported', label: '取込', width: '72px' },
+  { key: 'imported', label: '取込', width: '100px' },
   { key: 'taskid', label: '番号', width: '84px' },
   { key: 'backlog', label: 'backlog', width: '96px' },
 ];
@@ -1394,7 +1402,7 @@ const IMPORT_COLS_REDMINE = [
   { key: 'version', label: 'バージョン', width: '110px' },
   { key: 'state', label: 'ステータス', width: '104px' },
   { key: 'due', label: '期日', width: '92px' },
-  { key: 'imported', label: '取込', width: '72px' },
+  { key: 'imported', label: '取込', width: '100px' },
   { key: 'taskid', label: '番号', width: '84px' },
   { key: 'backlog', label: 'backlog', width: '96px' },
 ];
@@ -1405,7 +1413,7 @@ const IMPORT_COLS_GITLAB = [
   IMPORT_COL_TITLE,
   { key: 'state', label: '状態', width: '72px' },
   { key: 'due', label: '期日', width: '92px' },
-  { key: 'imported', label: '取込', width: '72px' },
+  { key: 'imported', label: '取込', width: '100px' },
   { key: 'taskid', label: '番号', width: '84px' },
   { key: 'backlog', label: 'backlog', width: '96px' },
 ];
@@ -1437,9 +1445,11 @@ function isImportDone(issue) {
 
 // 「取込」「番号」「backlog」の3列。1つのissueを複数タスクで共有している時は、番号とステータスを同じ順で縦に並べる
 function importLinkCells(source, key, issue, description) {
-  const flag = issue.alreadyImported
-    ? '<span class="import-flag">取込済</span>'
+  // BT-542: ラベルだけがある(このDBにタスクが無い)issueは、未取込と区別して出す
+  const notImportedFlag = issue.importedElsewhere
+    ? '<span class="import-flag is-elsewhere" title="ラベル backlog-todo が付いているが、この環境には紐づくタスクがない">別環境で取込済</span>'
     : '<span class="import-flag is-new">未取込</span>';
+  const flag = issue.alreadyImported ? '<span class="import-flag">取込済</span>' : notImportedFlag;
   if (issue.alreadyImported) {
     const tasks = issue.importedTasks || [];
     const stack = (items) => `<span class="import-stack">${items.join('')}</span>`;
@@ -1764,6 +1774,7 @@ async function executeGithubImport() {
     const newNumbers = Object.keys(statuses).filter((n) => !issueByNumber.get(n).alreadyImported);
     await loadGithubImportPreview();
     markImportedTasks(githubImportAllIssues, newNumbers, (i) => String(i.number));
+    showImportWarnings(data.warnings);
   } catch (e) {
     const countEl = el.querySelector('#github-import-selected-count');
     countEl.textContent = `エラー: ${e.message}`;
@@ -2225,6 +2236,7 @@ async function executeGitlabImport() {
     if (!res.ok) throw new Error(data.error || '取り込みに失敗しました');
     await loadGitlabImportList({ reset: true });
     markImportedTasks(gitlabImportAllIssues, keys, (i) => i.key);
+    showImportWarnings(data.warnings);
   } catch (e) {
     els.selectedCount.textContent = `エラー: ${e.message}`;
     updateGitlabImportSelection();
@@ -4853,7 +4865,7 @@ function renderBoard(data) {
         });
       }
 
-      decorateImportedCard(card, item.id); // BT-520
+      decorateImportedCard(card, item); // BT-520
 
       body.appendChild(card);
     }
@@ -9277,6 +9289,7 @@ function openGithubLinkModal(item) {
         return;
       }
       closeGithubLinkModal();
+      if (data.warning) showAlert(data.warning);
     } catch (e) {
       console.error('[github-link] Network error:', e);
       errorEl.textContent = 'ネットワークエラーが発生したよ';
@@ -9396,6 +9409,7 @@ function openItsLinkModal(item, source) {
         return;
       }
       closeItsLinkModal();
+      if (data.warning) showAlert(data.warning);
     } catch (e) {
       console.error(`[${source}-link] Network error:`, e);
       errorEl.textContent = 'ネットワークエラーが発生したよ';
@@ -10207,7 +10221,7 @@ function buildMiniBoard(epic) {
         });
       }
 
-      decorateImportedCard(card, child.id); // BT-520
+      decorateImportedCard(card, child); // BT-520
 
       body.appendChild(card);
     }
@@ -10383,7 +10397,7 @@ function buildListChildrenEl(epic, children, colMatch) {
       openCardDetail(epic);
     });
     setupTaskQuickTip(row, { ...child, project: epic.project });
-    decorateImportedCard(row, child.id); // BT-520
+    decorateImportedCard(row, child); // BT-520
     wrap.appendChild(row);
   }
   return wrap;
