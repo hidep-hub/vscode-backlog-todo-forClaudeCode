@@ -4836,6 +4836,27 @@ body {
    ワークスペース作成フォーム(getOrCreateWorkspaceCreateForm)は.add-task-modalを共有しているため対象外。 */
 .add-task-modal.add-task-form-wide {
   max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* BT-509: 何のタスクを入力しているか見失わないよう、見出し・タイトル欄・下部のボタンは固定し、
+   残りの入力欄(.add-task-scroll)だけをスクロールする。編集フォームは.edit-task-scrollが同じ役目。 */
+.add-task-form-wide > * {
+  flex-shrink: 0;
+}
+
+.add-task-form-wide > .add-task-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.settings-group.form-title-group {
+  flex-shrink: 0;
+  margin-bottom: 12px;
 }
 
 .add-form-title {
