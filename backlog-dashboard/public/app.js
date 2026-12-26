@@ -8741,17 +8741,17 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
     <div class="detail-header">
       <span class="detail-id">${escapeHtml(item.id || '-')}</span>
     </div>
+    <div class="settings-group form-title-group">
+      <label>タイトル</label>
+      <div class="add-task-title-row">
+        <input type="text" id="edit-task-title" value="${escapeHtml(item.title)}">
+        <button type="button" class="add-task-submit" id="edit-task-save-inline">保存</button>
+      </div>
+    </div>
     ${isArchivedSingle ? '' : buildTaskAttachmentStripHtml(item)}
     <div class="edit-task-scroll">
       <div class="detail-layout edit-task-layout">
         <div class="detail-main">
-          <div class="settings-group">
-            <label>タイトル</label>
-            <div class="add-task-title-row">
-              <input type="text" id="edit-task-title" value="${escapeHtml(item.title)}">
-              <button type="button" class="add-task-submit" id="edit-task-save-inline">保存</button>
-            </div>
-          </div>
           ${descField}
         </div>
         <div class="detail-side">
@@ -11630,15 +11630,16 @@ function getOrCreateAddForm() {
       <button class="modal-close" id="add-form-close">&times;</button>
       <h3 class="add-form-title">タスク追加</h3>
       ${renderParentCrumbSlotHtml('add-task', '', '')}
+      <div class="settings-group form-title-group">
+        <label>タイトル</label>
+        <div class="add-task-title-row">
+          <input type="text" id="add-task-title" placeholder="やりたいことを一言で">
+          <button type="button" class="add-task-submit" id="add-task-submit-inline">追加</button>
+        </div>
+      </div>
+      <div class="add-task-scroll">
       <div class="detail-layout">
         <div class="detail-main">
-          <div class="settings-group">
-            <label>タイトル</label>
-            <div class="add-task-title-row">
-              <input type="text" id="add-task-title" placeholder="やりたいことを一言で">
-              <button type="button" class="add-task-submit" id="add-task-submit-inline">追加</button>
-            </div>
-          </div>
           <div class="settings-group">
             <label>説明（任意）</label>
             ${attachmentLogic.buildPendingStripHtml()}
@@ -11696,6 +11697,7 @@ function getOrCreateAddForm() {
             ${renderDateFieldHtml('add-task-due-date', '')}
           </div>
         </div>
+      </div>
       </div>
       <p class="edit-task-error" id="add-task-error" style="display:none;"></p>
       <div class="edit-form-actions">
