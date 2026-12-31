@@ -76,7 +76,7 @@
         const meta = agentMeta(r.agentId || 'user');
         return `<li class="home-running-item" title="${esc(r.id)} ${esc(r.title)}（${esc(meta.label)}）">`
           + `<span class="running-spinner"></span>`
-          + `<img class="home-running-agent" src="${esc(meta.icon)}" alt="${esc(meta.label)}">`
+          + `<img class="home-running-agent${meta.custom ? ' avatar-custom' : ''}" src="${esc(meta.icon)}" alt="${esc(meta.label)}">`
           + `<span class="home-running-id">${esc(r.id)}</span><span class="home-running-title">${esc(r.title)}</span></li>`;
       }).join('')
     }${hiddenRunning > 0 ? `<li class="home-running-more">他 ${hiddenRunning} 件が実行中</li>` : ''}</ul>`;

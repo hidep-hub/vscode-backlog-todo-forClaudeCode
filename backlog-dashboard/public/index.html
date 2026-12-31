@@ -137,6 +137,7 @@
       <div class="settings-tabs" role="tablist" aria-label="設定の種類">
         <button type="button" class="settings-tab is-active" id="settings-tab-btn-workspace" role="tab" aria-selected="true" data-tab="workspace">ワークスペース</button>
         <button type="button" class="settings-tab" id="settings-tab-btn-global" role="tab" aria-selected="false" data-tab="global">全体設定</button>
+        <button type="button" class="settings-tab" id="settings-tab-btn-avatar" role="tab" aria-selected="false" data-tab="avatar">アバター</button>
       </div>
       <div class="settings-tab-panel" id="settings-tab-workspace" role="tabpanel">
       <div class="settings-workspace-bar">
@@ -220,6 +221,23 @@
       </div>
       </div>
       <!-- BT-428: 全体設定タブ -->
+      <!-- BT-548: AI・ユーザーのアバター差し替え -->
+      <div class="settings-tab-panel" id="settings-tab-avatar" role="tabpanel" hidden>
+        <p class="column-order-hint">実行中の表示・コメント・履歴で使う画像です。すべてのワークスペースに適用されます。</p>
+        <ul class="avatar-list" id="avatar-settings-list"></ul>
+        <div class="avatar-editor" id="avatar-editor" hidden>
+          <h4 id="avatar-editor-title"></h4>
+          <p class="column-order-hint">ドラッグで位置、スライダーで大きさを調整します。丸の内側が表示されます。</p>
+          <div class="avatar-editor-stage"><canvas id="avatar-editor-canvas" width="200" height="200"></canvas></div>
+          <input type="range" id="avatar-editor-zoom" step="0.01" aria-label="拡大率">
+          <div class="avatar-editor-actions">
+            <button type="button" id="avatar-editor-cancel">キャンセル</button>
+            <button type="button" id="avatar-editor-save">保存</button>
+          </div>
+        </div>
+        <input type="file" id="avatar-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+        <p class="avatar-status" id="avatar-settings-status" role="status"></p>
+      </div>
       <div class="settings-tab-panel" id="settings-tab-global" role="tabpanel" hidden>
       <div class="settings-columns">
         <div class="settings-column">
@@ -296,6 +314,7 @@
   <script src="home-logic.js"></script>
   <script src="category-logic.js"></script>
   <script src="settings-integration-logic.js"></script>
+  <script src="avatar-logic.js"></script>
   <script src="comment-logic.js"></script>
   <script src="attachment-logic.js"></script>
   <script src="due-trail.js"></script>
@@ -304,6 +323,7 @@
   <script src="import-list-logic.js"></script>
   <script src="import-filter-popup.js"></script>
   <script src="app.js"></script>
+  <script src="avatars.js"></script>
   <script src="ui-dialogs.js"></script>
   <script src="activity.js"></script>
   <script src="vendor/marked.umd.js"></script>

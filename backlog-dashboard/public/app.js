@@ -643,8 +643,9 @@ function closeSettings() {
 
 // BT-428: 設定パネルのタブ切替（workspace=ワークスペース単位 / global=全体設定）
 function setSettingsTab(tab) {
-  const active = tab === 'global' ? 'global' : 'workspace';
-  for (const name of ['workspace', 'global']) {
+  const names = ['workspace', 'global', 'avatar'];
+  const active = names.includes(tab) ? tab : 'workspace';
+  for (const name of names) {
     document.getElementById(`settings-tab-${name}`).hidden = name !== active;
     const btn = document.getElementById(`settings-tab-btn-${name}`);
     btn.classList.toggle('is-active', name === active);
@@ -652,6 +653,7 @@ function setSettingsTab(tab) {
   }
   if (active === 'global') populateGlobalSettings();
   else populateColumnVisibility();
+  if (active === 'avatar') renderAvatarSettings(); // BT-548
 }
 
 document.querySelectorAll('.settings-tab').forEach(btn => {
@@ -4404,6 +4406,7 @@ function connect() {
 // BT-498: 接続時と、変更のたびに全接続へ届く軽量な概要。ホーム画面・ヘッダのバッジ/件数・実行中ストリップを更新する。
 function handleOverviewMessage(data) {
   overviewData = data;
+  avatarLogic.setCustomAvatars(data.avatars); // BT-548
   const isFirst = viewMode === null;
   if (isFirst) {
     workspaceFilterMap = data.workspaceFilterMap;
@@ -4530,16 +4533,9 @@ function collectRunningTasks(data) {
   return result;
 }
 
-const RUNNING_AGENT_META = {
-  codex: { label: 'Codex', icon: 'codex-icon.svg' },
-  'claude-code': { label: 'Claude Code', icon: 'claude-icon.png' },
-  kiro: { label: 'Kiro', icon: 'kiro-run-icon.png' },
-  'kiro-crew': { label: 'Kiro Crew', icon: 'kiro-crew-icon.png' },
-  user: { label: 'User', icon: 'icons/person.svg' },
-};
-
+// BT-548: 定義はavatar-logic.jsに一本化(差し替えた画像もここから返る)
 function runningAgentMeta(agentId) {
-  return RUNNING_AGENT_META[agentId] || { label: agentId || 'User', icon: 'icons/person.svg' };
+  return avatarLogic.agentMeta(agentId);
 }
 
 // BT-498: ストリップの実行中一覧は、全ワークスペース分を持つoverviewから出す(boardがワークスペース単位でも、
@@ -4579,8 +4575,9 @@ function renderRunningStrip(data) {
     const meta = runningAgentMeta(agentId);
     const tasks = running.filter(({ item }) => (item.agentId || 'user') === agentId);
     const isActiveAgent = tasks.length > 0 && agentId !== 'user';
+    // BT-548: 差し替えた画像(写真・キャラ)は回すと見づらいため、ふわふわにする
     const iconAnimation = isActiveAgent
-      ? (agentId === 'kiro' || agentId === 'kiro-crew' ? ' floating' : ' spinning')
+      ? (meta.custom || agentId === 'kiro' || agentId === 'kiro-crew' ? ' floating' : ' spinning')
       : '';
     const chips = tasks.map(({ item }) => `
       <button type="button" class="running-chip" data-idx="${indexByTaskId.get(item.id)}" title="${escapeHtml(item.title)}">
@@ -4590,7 +4587,7 @@ function renderRunningStrip(data) {
       </button>
     `).join('');
     return `<section class="running-agent${tasks.length ? ' is-running' : ''}" data-agent="${escapeHtml(agentId)}" style="--running-count:${Math.max(tasks.length, 1)}" aria-label="${escapeHtml(meta.label)}: ${tasks.length} running tasks">
-      <img class="running-agent-icon${iconAnimation}" src="${meta.icon}" alt="${escapeHtml(meta.label)}" title="${escapeHtml(meta.label)}">
+      <img class="running-agent-icon${iconAnimation}${meta.custom ? ' avatar-custom' : ''}" src="${meta.icon}" alt="${escapeHtml(meta.label)}" title="${escapeHtml(meta.label)}">
       <div class="running-agent-chips">${chips}</div>
     </section>`;
   }).join('');
@@ -5132,7 +5129,7 @@ function renderBoard(data) {
       const runningHtml = laneRunning.length > 0
         ? `<span class="board-lane-running">${laneRunning.map(({ item }) => {
             const meta = runningAgentMeta(item.agentId || 'user');
-            return `<span class="board-lane-running-chip" title="${escapeHtml(meta.label)}: ${escapeHtml(item.title)}"><span class="running-spinner"></span><img class="board-lane-running-icon" src="${meta.icon}" alt="${escapeHtml(meta.label)}"><span class="board-lane-running-id">${escapeHtml(item.id)}</span></span>`;
+            return `<span class="board-lane-running-chip" title="${escapeHtml(meta.label)}: ${escapeHtml(item.title)}"><span class="running-spinner"></span><img class="board-lane-running-icon${meta.custom ? ' avatar-custom' : ''}" src="${meta.icon}" alt="${escapeHtml(meta.label)}"><span class="board-lane-running-id">${escapeHtml(item.id)}</span></span>`;
           }).join('')}</span>`
         : '';
 

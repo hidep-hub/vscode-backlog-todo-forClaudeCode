@@ -226,21 +226,15 @@ const ACTIVITY_EVENT_LABEL = {
   deleted: '削除',
 };
 
-const ACTIVITY_AGENT_META = {
-  codex: { label: 'Codex', icon: 'codex-icon.svg' },
-  'claude-code': { label: 'Claude Code', icon: 'claude-icon.png' },
-  kiro: { label: 'Kiro', icon: 'kiro-run-icon.png' },
-  user: { label: 'User', icon: 'icons/person.svg' },
-};
-
+// BT-548: 定義はavatar-logic.jsに一本化
 function activityAgentMeta(actor) {
-  return ACTIVITY_AGENT_META[actor] || { label: actor || 'User', icon: 'icons/person.svg' };
+  return avatarLogic.agentMeta(actor || 'user');
 }
 
 function activityAgentHtml(actor) {
   const meta = activityAgentMeta(actor);
   return `<span class="activity-agent" title="${escapeHtml(meta.label)}">
-    <img src="${meta.icon}" alt="" aria-hidden="true">
+    <img${meta.custom ? ' class="avatar-custom"' : ''} src="${meta.icon}" alt="" aria-hidden="true">
     <span>${escapeHtml(meta.label)}</span>
   </span>`;
 }

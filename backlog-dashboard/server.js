@@ -20,6 +20,7 @@ const weeklyReport = require('./db/weekly-report');
 const { createTagsApi } = require('./tags-api');
 const { createCommentsApi } = require('./comments-api');
 const { createAttachmentsApi } = require('./attachments-api');
+const { createAvatarsApi } = require('./avatars-api');
 const { createCategoriesApi } = require('./categories-api');
 const { createItsSettingsApi } = require('./its-settings-api');
 const { createItsImportApi } = require('./its-import-api');
@@ -42,6 +43,8 @@ const GITHUB_CREDENTIALS_PATH = path.join(__dirname, 'github-credentials.json');
 const ITS_CREDENTIALS_PATH = path.join(__dirname, 'its-credentials.json');
 // 画像添付の保存先(BT-513)。backlogDir配下でリポジトリの外。初回アップロード時に作られる。
 const ATTACHMENTS_DIR = path.join(BACKLOG_DIR, 'attachments');
+// BT-548: 差し替えたアバター画像の置き場所
+const AVATARS_DIR = path.join(BACKLOG_DIR, 'avatars');
 
 // バックアップ(BT-370)。DBに加え、git管理外の環境ファイルもまとめて取得する。
 // 存在しないものは失敗にせずmanifestのskippedに記録される。
@@ -56,6 +59,7 @@ const backupManager = createBackupManager({
     { rel: 'docs', abs: path.join(__dirname, '..', 'docs') },
     // 画像添付の実体(BT-513)。DBにはメタ情報しか無いため、画像もバックアップに含める。
     { rel: 'attachments', abs: ATTACHMENTS_DIR },
+    { rel: 'avatars', abs: AVATARS_DIR }, // BT-548
   ],
 });
 
@@ -756,6 +760,7 @@ function buildOverview() {
   return {
     type: 'overview',
     ...buildWorkspaceOverview(db, config, { repoMap: getWorkspaceRepoMap() }),
+    avatars: avatarsApi.list(), // BT-548
     projects: [...new Set((config.projects || []).map(p => p.name).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, 'ja', { sensitivity: 'base' })),
     workspaceMap: getWorkspaceMap(),
@@ -892,6 +897,13 @@ const handleCommentsApi = createCommentsApi({
 const handleAttachmentsApi = createAttachmentsApi({
   getDb: () => getDb(BACKLOG_DIR),
   attachmentsDir: ATTACHMENTS_DIR,
+  readRequestBody,
+  onChange: () => broadcastUpdate(),
+});
+
+// アバター画像API(BT-548)。差し替えは実行中ストリップ・カードの表示に影響するためbroadcastする。
+const avatarsApi = createAvatarsApi({
+  avatarsDir: AVATARS_DIR,
   readRequestBody,
   onChange: () => broadcastUpdate(),
 });
@@ -1135,6 +1147,7 @@ function serveStatic(req, res) {
   if (handleCommentsApi(req, res)) return;
 
   // API: 画像添付機能(BT-513)
+  if (avatarsApi.handle(req, res)) return;
   if (handleAttachmentsApi(req, res)) return;
 
   // API: カテゴリ機能(BM-105)
