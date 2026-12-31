@@ -37,7 +37,7 @@ const COLUMN_DEFS = [
   { key: 'commit', label: 'コミット' },
   { key: 'issue', label: 'GitHub Issue' },
   { key: 'external', label: '外部ITS Issue' }, // Redmine/GitLab(BT-438)
-  { key: 'comment', label: 'コメント' }, // 集計期間内の最新1件(BM-136)
+  { key: 'comment', label: 'コメント' }, // 最新の1件。期間では絞らない(BT-552)
 ];
 // 週報の対象選定E(BT-479)で「タスクを触った」とみなす履歴イベント。ステータス変更(status_changed)は別扱いのA。
 // 並べ替え・説明欄の追記・コメントは履歴に残らないため、ここに含めない(ノイズ防止)。deleted(削除済みは対象外)も含めない
@@ -67,7 +67,7 @@ const DEFAULT_TEMPLATE = `# 週報 {{period}}
 const PLACEHOLDERS = [
   { name: 'period', scope: '全体', description: '集計期間(開始〜終了)', example: '2026-10-12（月） 〜 2026-10-18（日）' },
   { name: 'from', scope: '全体', description: '期間の開始日', example: '2026-10-12' },
-  { name: 'to', scope: '全体', description: '期間の終了日', example: '2026-10-18' },
+  { name: 'to', scope: '全体', description: '期間の終了日(指定なしの場合は空)', example: '2026-10-18' },
   { name: 'statuses', scope: '全体', description: '出力対象に選んだステータス', example: 'DONE / DO' },
   { name: 'generatedAt', scope: '全体', description: '週報を作った日時', example: '2026-10-18 20:30' },
   { name: 'totalCount', scope: '全体', description: '出力したタスクの総数', example: '12' },
@@ -110,15 +110,14 @@ function addDays(dateStr, n) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-// JSTの日付文字列(YYYY-MM-DD)のn日後の0:00(JST)を、DBのcreated_atと比較できるUTCのISO文字列にする(BM-136)
-function jstDayStartIso(dateStr, plusDays) {
-  return new Date(Date.parse(`${addDays(dateStr, plusDays)}T00:00:00+09:00`)).toISOString();
-}
-
 // YYYY-MM-DD → YYYY-MM-DD（曜）
 function withDow(dateStr) {
   return `${dateStr}（${'日月火水木金土'[new Date(`${dateStr}T00:00:00Z`).getUTCDay()]}）`;
 }
+
+// BT-555: 終了日を指定しない(上限なし)時に、比較に使う内部の終了日。応答や出力では空文字にする
+const OPEN_END = '9999-12-31';
+const publicTo = to => (to === OPEN_END ? '' : to);
 
 /**
  * 「今週」「先週」の期間(月曜〜日曜、JST)。
@@ -279,6 +278,7 @@ function effectiveMoved(r, moved) {
  *       B・C と合わせて、未完了タスクは「開始日〜期日の区間が期間と重なる」間は出続ける。
  *       期日が無いタスクは区間として扱わない(開始日が期間内のCだけ)。完了済みは対象外(A・B・Dで拾う)
  *   D) 完了で、完了日が期間内。出力ステータスにDONEを選んでいる時だけ(Aと同じ扱い。BM-156)
+ *   F) 現在DOで、出力ステータスにDOを選んでいる(期間に関係なく出す。BT-551)
  *   E) 未完了で、期間内に「触った」履歴(TOUCH_EVENT_TYPES)がある(ステータス不問。BT-479)。
  *      期日・開始日が無く、ステータスも動かしていないが、担当・タグ・カテゴリ・実行中などを触ったタスクを拾う。
  *      tasks.updated_at は並べ替え(reorder)等でも一斉に動くためノイズになるので使わず、履歴で判断する
@@ -288,6 +288,7 @@ function pickIncluded(analysis, selected, from, to) {
     const moved = effectiveMoved(r, analysis.movedTo.get(r.id));
     if (moved && [...moved].some(s => selected.has(s))) return true;
     if (selected.has('done') && completedInPeriod(r, from, to)) return true;
+    if (r.status === 'do' && selected.has('do')) return true; // F
     if (r.status !== 'done' && analysis.touched.has(r.id)) return true; // E
     if (r.start_date && r.start_date >= from && r.start_date <= to) return true;
     if (r.status !== 'done' && r.start_date && r.due_date && r.start_date < from && r.due_date > to) return true;
@@ -413,7 +414,7 @@ function buildEpicItem(epicRow, leaves, epicComment) {
 }
 
 /**
- * EPIC行のコメント(BM-136)。EPIC自身と、ヒットした子の「期間内の最新コメント」の中から、いちばん新しい1件を選ぶ。
+ * EPIC行のコメント(BM-136)。EPIC自身と、ヒットした子の「最新コメント」の中から、いちばん新しい1件を選ぶ。
  * 子のコメントは、どの子の話か分かるよう先頭に子のIDを付ける(EPIC自身のコメントはそのまま)。
  * 同時刻ならコメントIDが大きい方(後から入力した方)を選ぶ。
  */
@@ -454,11 +455,10 @@ function collectWeeklyReport(db, config, { from, to, workspaces, statuses, today
     const tagsByTask = tagsRepo.listTagsForTasks(db, includedRows.map(r => r.id));
     const linksByTask = externalLinksRepo.listLinksForTasks(db, includedRows.map(r => r.id));
 
-    // BM-136: コメント列は、集計期間内(JSTのfrom 0:00〜to翌日0:00)に投稿された最新の1件。期間外の古いコメントは出さない。
+    // BT-552: コメント列は「いま言いたいこと」なので、集計期間に関係なく最新の1件。
     // EPIC行はヒットした子に加えてEPIC自身のコメントも対象にするため、親のIDも一緒に引く。
     const epicParentIds = [...new Set(includedRows.filter(r => r.parent_id !== null).map(r => r.parent_id))];
-    const commentsByTask = commentsRepo.latestInRangeForTasks(
-      db, [...includedRows.map(r => r.id), ...epicParentIds], jstDayStartIso(from, 0), jstDayStartIso(to, 1));
+    const commentsByTask = commentsRepo.latestForTasks(db, [...includedRows.map(r => r.id), ...epicParentIds]);
 
     const toLeafItem = r => {
       const overdue = Boolean(r.due_date) && r.status !== 'done' && r.due_date < today;
@@ -540,7 +540,7 @@ function collectWeeklyReport(db, config, { from, to, workspaces, statuses, today
     analyses.push(analysis);
     allItems.push(...items);
   }
-  const data = { from, to, today, groupBy, statuses: [...selected].map(c => STATUS_LABEL[c] || c), workspaces: result };
+  const data = { from, to: publicTo(to), today, groupBy, statuses: [...selected].map(c => STATUS_LABEL[c] || c), workspaces: result };
   if (groupBy === 'category') data.categories = buildCategoryGroups(allItems, analyses, masterOrder, from, to);
   return data;
 }
@@ -562,7 +562,7 @@ function buildWeeklyCounts(db, config, input) {
     }
     return { file: project.file, ...statusCountsFor(analysis, opts.from, opts.to), categories };
   });
-  return { ok: true, from: opts.from, to: opts.to, workspaces };
+  return { ok: true, from: opts.from, to: publicTo(opts.to), workspaces };
 }
 
 // Markdownの表セルに入れても崩れないようにする(パイプ・改行)
@@ -684,7 +684,7 @@ function renderWeeklyReport(data, { template, columns, showCounts = true }) {
 
   const totalCount = data.workspaces.reduce((n, w) => n + w.count, 0);
   const global = {
-    period: `${withDow(data.from)} 〜 ${withDow(data.to)}`,
+    period: `${withDow(data.from)} 〜 ${data.to ? withDow(data.to) : '指定なし'}`,
     from: data.from,
     to: data.to,
     statuses: data.statuses.join(' / '),
@@ -723,7 +723,9 @@ function renderWeeklyReport(data, { template, columns, showCounts = true }) {
 function parseReportOptions(input, config, db) {
   const range = input.range === 'last' || input.range === 'this' ? weekRange(input.range) : null;
   const from = range ? range.from : input.from;
-  const to = range ? range.to : input.to;
+  // BT-555: 任意期間は終了日を省略できる(省略・空=上限なし)
+  const openEnd = !range && (input.to === undefined || input.to === null || input.to === '');
+  const to = range ? range.to : (openEnd ? OPEN_END : input.to);
   if (!isDate(from) || !isDate(to)) return { error: 'invalid_period', message: 'from/toはYYYY-MM-DD形式で指定してください' };
   if (from > to) return { error: 'invalid_period', message: '開始日が終了日より後です' };
   const known = (config.projects || []).map(p => p.file);
@@ -775,7 +777,7 @@ function buildWeeklyReport(db, config, input, { template, columns }) {
   if (opts.error) return opts;
   const data = collectWeeklyReport(db, config, opts);
   const { markdown, warnings, totalCount } = renderWeeklyReport(data, { template, columns, showCounts: opts.showCounts });
-  return { ok: true, from: opts.from, to: opts.to, markdown, warnings, totalCount, data };
+  return { ok: true, from: opts.from, to: publicTo(opts.to), markdown, warnings, totalCount, data };
 }
 
 const TEMPLATE_FILE = 'weekly-report-template.json';

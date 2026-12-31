@@ -8622,8 +8622,11 @@ mark.activity-hit {
 .weekly-custom-range { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .weekly-custom-range[hidden], .weekly-check-list[hidden] { display: none; } /* .weekly-check-listのdisplay:flexがhidden属性に勝たないようにする(BM-138) */
 /* 項目選択(BM-138): ワークスペース・カテゴリ・ステータス・列の4つの選択欄をひとまとまりにし、左の線でグルーピングの下位だと分かるようにする */
-.weekly-select-group { display: flex; flex-direction: column; gap: 14px; padding-left: 10px; border-left: 2px solid var(--border); }
-.weekly-select-group > .weekly-select-title { margin: 0 0 -4px; font-size: 0.82rem; }
+.weekly-select-group { display: flex; flex-direction: column; gap: 14px; }
+.weekly-select-group > .weekly-section { padding-left: 10px; border-left: 2px solid var(--border); }
+/* BT-545: 期間・グルーピング・項目選択・出力フォーマットは、同じ大きめの見出しにする */
+.weekly-left > .weekly-section > h4, .weekly-select-group > .weekly-select-title { margin: 0 0 6px; font-size: 1rem; }
+.weekly-select-group > .weekly-select-title { margin-bottom: -4px; }
 /* 日付欄は履歴ヘッダーの期間欄と同じ見た目(枠線・角丸・カレンダー記号)にそろえる */
 .weekly-custom-range input.date-field {
   width: 132px; padding: 5px 8px 5px 28px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
@@ -8672,8 +8675,12 @@ mark.activity-hit {
 .weekly-preview li > p { margin: 2px 0; }
 .weekly-preview table { border-collapse: collapse; margin: 6px 0 10px; width: 100%; }
 .weekly-preview th, .weekly-preview td { border: 1px solid var(--border); padding: 4px 10px; text-align: left; }
-.weekly-preview th { background: var(--card); }
+.weekly-preview th { background: var(--card); white-space: nowrap; }
 .weekly-preview td:not(:nth-child(2)) { white-space: nowrap; } /* 件名(2列目)以外は折り返さない */
+.weekly-preview td.weekly-col-comment { white-space: normal; overflow-wrap: anywhere; min-width: 12em; } /* BT-553 */
+.weekly-preview > * { zoom: var(--weekly-zoom, 1); } /* BT-554 */
+.weekly-zoom { display: flex; gap: 4px; }
+#weekly-zoom-reset { min-width: 4.5em; }
 .weekly-preview a { color: var(--accent); }
 .weekly-source { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; border: none; border-radius: 0; resize: none; padding: 14px 20px; background: var(--bg); color: var(--text); font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; line-height: 1.55; white-space: pre; overflow: auto; }
 /* 左右ペインの仕切り(BT-437) */
