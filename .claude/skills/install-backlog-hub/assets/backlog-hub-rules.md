@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.45.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514、BM-184、BT-511、BT-519。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.46.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514、BM-184、BT-511、BT-519、BT-543。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -154,6 +154,8 @@ AGENTS.md.sample（Git管理の唯一の正本）
     - **画面の初期値**: 外部でclosedは`done`、openで説明ありは`ready`、openで説明なし（タイトルだけ）は`todo`。行ごとの選択と、選択中の一括変更ができる。この初期値は画面だけのもので、APIで`statuses`を省略した場合は`todo`
     - **AIが取り込む場合の作法**: プレビューをユーザーに示す時に、付けるステータスも一緒に示して承認を得る
     - **【BT-519, API 2.44.0】100件の上限を撤廃**: `github-preview-issues`と`github-fetch-issues`は、GitHubのIssueを全ページ取得する（従来は新しい順の100件だけで、Pull Requestもその中に数えていた）。件数が多いリポジトリほど応答に時間がかかる
+  - **取り込み一覧のラベル・更新日・並べ替え・絞り込み（BT-543、API 2.46.0）**: `GET /api/github-preview-issues`・`GET /api/its-preview`の各issueに`updatedAt`（外部の最終更新日時。無ければ`null`）が付く。GitHub・GitLabには`labels:[{name,color}]`（`color`は`#rrggbb`か`null`）も付く。**連携の目印`backlog-todo`ラベルは`labels`に含めない**。Redmineにはラベルが無く`labels`も返さない
+    - **画面**: ラベル列（GitHub・GitLab）と更新日列を表示し、見出しのクリックで昇順→降順→元の順に並べ替え、漏斗アイコンで列ごとに絞り込む（列どうしはAND、同じ列の複数選択はOR。GitHub・Redmineの親子は、どれかが条件に合えばまとめて表示）。見出しのチェックで表示中をまとめて選択できる。絞り込みで隠れた行の選択は残り、「うち非表示N件」と出る（取り込みと一括ステータス変更の対象に含む）。GitLab・Redmineは読み込み済みの行だけが対象
   - **連携済みラベルの書き戻し（BT-542、API 2.45.0）**: 別の環境でも取込済みと分かるように、外部のissueへ固定ラベル`backlog-todo`を付ける。以下の各節の「書き戻しはしない」は、このラベルの追加を除く
     - **付けるタイミング**: GitHubは取り込み（件名の`[XX-001]`・本文末尾のID・ラベル、BT-143のまま）、`github-create-issue`、`github-link-issue`（**ラベルの追加だけ**。件名・本文は変えない）。GitLabは`its-import`と`its-link-issue`で**ラベルの追加だけ**（トークンに`api`スコープが必要）。Redmineには何もしない
     - **失敗しても取り込み・紐づけは成功**: `github-fetch-issues`・`its-import`は`warnings`（文字列の配列、GitLab/GitHubのラベル付けに失敗した分）、`github-link-issue`・`its-link-issue`は`warning`（文字列、失敗した時だけ）を返し、画面はダイアログで知らせる

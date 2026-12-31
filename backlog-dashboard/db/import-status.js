@@ -52,4 +52,17 @@ function describeLinkedTasks(db, displayIds) {
   });
 }
 
-module.exports = { BACKLOG_LINK_LABEL, hasBacklogLabel, labelWarning, STATUS_CODES, parseStatuses, toCompletedAt, describeLinkedTasks };
+// BT-543: 一覧に出すラベル。GitHubの色は"rrggbb"、GitLab(with_labels_details)は"#rrggbb"。
+// 連携の目印(backlog-todo)は「取込」列で分かるので除く
+function listLabels(issue) {
+  return (issue.labels || [])
+    .map((l) => {
+      const label = typeof l === 'string' ? { name: l } : l;
+      const hex = /^#?([0-9a-f]{6})$/i.exec(label.color || '');
+      return { name: label.name, color: hex ? `#${hex[1].toLowerCase()}` : null };
+    })
+    .filter((l) => l.name && l.name !== BACKLOG_LINK_LABEL);
+}
+
+module.exports = {
+  listLabels, BACKLOG_LINK_LABEL, hasBacklogLabel, labelWarning, STATUS_CODES, parseStatuses, toCompletedAt, describeLinkedTasks };

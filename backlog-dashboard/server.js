@@ -1902,6 +1902,8 @@ function serveStatic(req, res) {
           body: issue.body || '',
           url: issue.html_url,
           state: issue.state,
+          labels: importStatus.listLabels(issue), // BT-543
+          updatedAt: issue.updated_at || null,
           alreadyImported: existingNumberToTaskIds.has(String(issue.number)),
           importedTaskId: (existingNumberToTaskIds.get(String(issue.number)) || [])[0] || null,
           importedTaskIds: existingNumberToTaskIds.get(String(issue.number)) || [],
