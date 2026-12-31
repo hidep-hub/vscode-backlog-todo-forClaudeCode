@@ -57,5 +57,34 @@
     return { zoom: z, dx: cx, dy: cy, width, height, x: (stage - width) / 2 + cx, y: (stage - height) / 2 + cy };
   }
 
-  return { AGENT_IDS, MAX_ZOOM, setCustomAvatars, agentMeta, minZoom, computePlacement };
+  // --- BT-549: カードに出す担当 ---
+  /** 作成者。AIが起票した記録('claude')はClaude Codeにする。 */
+  function creatorAgent(item) {
+    const origin = item && item.origin;
+    return origin === 'claude' ? 'claude-code' : (origin || 'user');
+  }
+
+  /** 担当=最後に実行した人(EPICは子を含めて一番新しいもの)。一度も実行していなければ作成者。 */
+  function cardAgent(item) {
+    let latest = null;
+    for (const t of [item, ...(item.children || [])]) {
+      if (t.lastAgentId && (!latest || String(t.lastRunAt) > String(latest.lastRunAt))) latest = t;
+    }
+    return latest ? latest.lastAgentId : creatorAgent(item);
+  }
+
+  /** カードの背景・リストに出すアバター。出さない場合はnull。 */
+  function cardAvatarAgent(item, { show = true, hideOwn = false } = {}) {
+    if (!show || item.statusCode === 'done') return null;
+    const agent = cardAgent(item);
+    return hideOwn && agent === 'user' && creatorAgent(item) === 'user' ? null : agent;
+  }
+
+  /** 実行中の表示に使う{since, agentId}。EPICは自身か子の実行中。 */
+  function runningInfo(item) {
+    const t = [item, ...(item.children || [])].find(x => x.running && x.runningSince);
+    return t ? { since: t.runningSince, agentId: t.agentId || 'user' } : null;
+  }
+
+  return { AGENT_IDS, MAX_ZOOM, setCustomAvatars, agentMeta, minZoom, computePlacement, creatorAgent, cardAgent, cardAvatarAgent, runningInfo };
 });

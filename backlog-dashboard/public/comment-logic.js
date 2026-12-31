@@ -84,16 +84,24 @@
   }
 
   /**
-   * カードに出す最新コメント(最大2行)。latest(最新1件)が無ければ空文字(コメントなしのカードは高さを変えない)。
-   * 本文は全行を空白でつなぎ、2行に収まらない分はCSS(line-clamp)の省略記号で切る。ツールチップには日時・投稿者・最新コメントの本文(先頭120文字)を出す。
+   * カードに出す最新コメント(最大2行)。左端は投稿者のアバター(BT-549)。
+   * running({since, agentId})がある間は、最新コメントの代わりに「日時 実行中」を出し、コメントはツールチップで読めるようにする。
+   * どちらも無ければ空文字(カードの高さを変えない)。
    */
-  function buildCardCommentHtml(latest, now = new Date()) {
-    if (!latest || typeof latest.body !== 'string') return '';
-    const text = joinLines(latest.body);
-    if (!text) return '';
-    const tip = `${formatCommentDateTime(latest.createdAt)} ${latest.createdBy || ''}\n${latest.body}`.trim();
+  function buildCardCommentHtml(latest, now = new Date(), running = null) {
+    const text = latest && typeof latest.body === 'string' ? joinLines(latest.body) : '';
+    if (!text && !running) return '';
+    const tip = text ? `${formatCommentDateTime(latest.createdAt)} ${latest.createdBy || ''}\n${latest.body}`.trim() : '';
+    if (running) {
+      const at = formatCommentDateTime(running.since);
+      const title = [`${at} から実行中`, tip].filter(Boolean).join('\n\n');
+      return `<div class="card-comment is-running-line" title="${escapeText(title)}">`
+        + buildCommentAuthorHtml(running.agentId)
+        + `<span class="card-comment-date">${escapeText(at.slice(5).replace('-', '/'))}</span>`
+        + '<span class="card-comment-text">実行中</span></div>';
+    }
     return `<div class="card-comment" title="${escapeText(tip)}">`
-      + '<span class="material-icon icon-chat-bubble"></span>'
+      + buildCommentAuthorHtml(latest.createdBy)
       + `<span class="card-comment-date">${escapeText(formatCommentDate(latest.createdAt, now))}</span>`
       + `<span class="card-comment-text">${escapeText(text)}</span></div>`;
   }

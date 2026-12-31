@@ -10458,7 +10458,7 @@ body.is-home #board-lane-mode-btn {
 }
 
 :is(.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list), .board-columns > .column.column-mini) .card-meta > .card-tag:not(.due-badge, .github-issue-badge, .redmine-issue-badge, .gitlab-issue-badge),
-:is(.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list), .board-columns > .column.column-mini) .card-comment,
+.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list):not(.column-mini) .card-comment,
 :is(.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list), .board-columns > .column.column-mini) .card-actions,
 :is(.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list), .board-columns > .column.column-mini) .today-pin-btn,
 :is(.board-columns.columns-stacked > .column:not(.column-compact):not(.column-list), .board-columns > .column.column-mini) .card-meta .category-badge.tag-chip-dim {
@@ -11091,3 +11091,29 @@ img.avatar-custom { border-radius: 50%; object-fit: cover !important; filter: no
 .avatar-editor input[type="range"] { width: 200px; }
 .avatar-editor-actions { display: flex; gap: 8px; }
 .avatar-status { min-height: 1.2em; margin-top: 8px; color: var(--text-muted); font-size: .75rem; }
+
+/* --- BT-549: ボードの担当アバター・コメント行・子タスクのホバー一覧 --- */
+.card.has-avatar-bg { position: relative; }
+/* 背景画像は文字の後ろに置く(右上・右下の操作ボタン類は元の配置のまま) */
+.card.has-avatar-bg > :is(.card-id, .card-title, .card-meta, .card-comment) { position: relative; z-index: 1; }
+.column-mini .card-avatar-bg { right: 4px; }
+.card-avatar-bg { position: absolute; z-index: 0; right: 30px; top: 50%; transform: translateY(-50%); width: 72px; height: 72px; max-width: 60%; max-height: 80%; object-fit: contain; opacity: .09; pointer-events: none; }
+img.card-avatar-bg.avatar-custom { aspect-ratio: 1; height: auto; opacity: .11; }
+.card-avatar-bg[src="claude-icon.png"] { filter: brightness(0) saturate(100%) invert(62%) sepia(89%) saturate(1540%) hue-rotate(341deg); }
+.card-avatar-bg[src="codex-icon.svg"] { filter: brightness(0) saturate(100%) invert(55%) sepia(80%) saturate(900%) hue-rotate(165deg); }
+
+.card-avatar-icon { flex: 0 0 auto; display: inline-flex; margin-left: auto; }
+.card-avatar-icon .comment-avatar { width: 18px; height: 18px; }
+.card-avatar-icon .material-icon { width: 12px; height: 12px; }
+.column-list .card.has-avatar-icon:not(.card-epic) { padding-right: 30px; }
+.column-list .card.has-avatar-icon:not(.card-epic) > .card-avatar-icon { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
+
+.card-comment .comment-avatar { width: 16px; height: 16px; }
+.card-comment .comment-avatar .material-icon { width: 11px; height: 11px; margin: 0; opacity: 1; }
+.card-comment.is-running-line .card-comment-text { font-weight: 700; color: var(--brand-fg-strong, var(--accent)); }
+.column-mini .card-comment { align-items: center; gap: 4px; }
+.column-mini .card-comment .card-comment-date { display: none; }
+.column-mini .card-comment .card-comment-text { -webkit-line-clamp: 1; line-clamp: 1; }
+
+.child-hover-tip { position: fixed; z-index: 2000; width: 320px; max-width: calc(100vw - 16px); padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, .22); pointer-events: none; }
+.child-hover-tip .task-quick-tip-tree { margin: 0; border: 0; padding: 0; }

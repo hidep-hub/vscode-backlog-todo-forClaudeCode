@@ -49,7 +49,7 @@ test('buildCardCommentHtml: コメントなしは空、あれば アイコン+�
     id: 1, body: '検証機で再現\n2行目も出す <b>x</b>', createdAt: '2026-10-22T01:00:00.000Z', createdBy: 'kiro',
   }, NOW);
   assert.match(html, /^<div class="card-comment"/);
-  assert.match(html, /icon-chat-bubble/);
+  assert.match(html, /class="comment-avatar/);
   assert.match(html, /<span class="card-comment-date">10\/22<\/span>/);
   assert.match(html, /<span class="card-comment-text">検証機で再現 2行目も出す &lt;b&gt;x&lt;\/b&gt;<\/span>/);
   assert.ok(!html.includes('<b>'), '本文のHTMLは実行させない');
@@ -143,7 +143,7 @@ test('画面の配線: スクリプトの読み込み順、カード・TIP・詳
   assert.ok(html.indexOf('<script src="app.js">') < html.indexOf('<script src="comments.js">'), 'app.jsのヘルパーに依存するので後に読み込む');
 
   // カード: 1行表示(コンパクトは除く)とホバーのコメントボタン(本体+EPICミニボードの子カード)
-  has(app, 'const commentLineHtml = commentLogic.buildCardCommentHtml(item.latestComment);');
+  has(app, 'const commentLineHtml = commentLogic.buildCardCommentHtml(item.latestComment, new Date(), avatarLogic.runningInfo(item));');
   assert.ok(!app.includes("commentLineHtml = isCompact ? ''"), '完了カラム(compact)にも最新コメントを出す');
   assert.match(css, /\.card-compact \.card-comment\s*\{[^}]*font-size:\s*var\(--fs-c-tag/, 'compactはcompact用の文字サイズ変数に連動する');
   // BM-162: コメントボタンは右下の操作列(buildCardCornerHtml)に移り、本体カードと子カードで共通の1か所で作る
