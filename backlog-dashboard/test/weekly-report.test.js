@@ -462,7 +462,7 @@ test('BT-442 旧データのカテゴリ「-」はカテゴリなしとして扱
   cleanup(ctx);
 });
 
-// --- BM-136: コメント列(集計期間内の最新1件) ---
+// --- BM-136: コメント列(BT-552で、期間に関係なく最新1件) ---
 
 function addComment(db, task, body, createdAt, createdBy = 'user') {
   const r = db.prepare('INSERT INTO task_comments (task_id, body, created_at, created_by) VALUES (?, ?, ?, ?)')
@@ -480,51 +480,37 @@ test('BM-136 コメント列は選べる列に出るが、既定の列には入�
   assert.ok(wr.normalizeColumns(['id', 'title', 'comment']).includes('comment'));
 });
 
-test('BM-136 単発タスクは、集計期間内に投稿された最新のコメント1件だけを出す。期間外のコメントは出さない', () => {
+test('BT-552 コメント列は、集計期間に関係なく最新の1件を出す', () => {
   const ctx = createTestDb();
   const solo = addTask(ctx.db, { title: '単発', status: 'done' });
   addStatusEvent(ctx.db, solo, 'done', IN_PERIOD);
-  addComment(ctx.db, solo, '期間より前のコメント', '2026-10-10T01:00:00.000Z');
-  addComment(ctx.db, solo, '期間内の古いコメント', '2026-10-13T01:00:00.000Z');
-  addComment(ctx.db, solo, '期間内の最新コメント', '2026-10-15T01:00:00.000Z');
-  addComment(ctx.db, solo, '期間より後のコメント', '2026-10-20T01:00:00.000Z');
+  addComment(ctx.db, solo, '期間より前のコメント', '2026-10-08T01:00:00.000Z');
+  let data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
+  assert.equal(itemsOf(data.workspaces[0])[0].comment, '期間より前のコメント');
 
-  const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
-  assert.equal(itemsOf(data.workspaces[0])[0].comment, '期間内の最新コメント');
+  addComment(ctx.db, solo, '期間より後の最新コメント', '2026-10-20T01:00:00.000Z');
+  data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
+  assert.equal(itemsOf(data.workspaces[0])[0].comment, '期間より後の最新コメント');
   const { markdown } = wr.renderWeeklyReport(data, { template: wr.DEFAULT_TEMPLATE, columns: COMMENT_COLUMNS });
   assert.match(markdown, /\| ID \| 件名 \| 区分 \| ステータス \| 最終更新日 \| 期日 \| コメント \|/);
-  assert.match(markdown, /\| 単発 \|.*\| 期間内の最新コメント \|/);
-  assert.doesNotMatch(markdown, /期間より前|期間より後|期間内の古い/);
+  assert.match(markdown, /\| 単発 \|.*\| 期間より後の最新コメント \|/);
+  assert.doesNotMatch(markdown, /期間より前/);
   cleanup(ctx);
 });
 
-test('BM-136 コメントが期間内に無ければ空欄。列を選ばなければ表に出ない', () => {
+test('BM-136 コメントが無ければ空欄。列を選ばなければ表に出ない', () => {
   const ctx = createTestDb();
   const solo = addTask(ctx.db, { title: '単発', status: 'done' });
   addStatusEvent(ctx.db, solo, 'done', IN_PERIOD);
-  addComment(ctx.db, solo, '先週のコメント', '2026-10-08T01:00:00.000Z');
-  const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
+  let data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
   assert.equal(itemsOf(data.workspaces[0])[0].comment, '');
   const withCol = wr.renderWeeklyReport(data, { template: wr.DEFAULT_TEMPLATE, columns: COMMENT_COLUMNS }).markdown;
   assert.match(withCol, /\| 単発 \|.*\| {2}\|$/m, '空欄のセルになる');
+
+  addComment(ctx.db, solo, '隠れる一言', '2026-10-13T01:00:00.000Z');
+  data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
   const withoutCol = wr.renderWeeklyReport(data, { template: wr.DEFAULT_TEMPLATE, columns: wr.DEFAULT_COLUMNS }).markdown;
-  assert.doesNotMatch(withoutCol, /コメント|先週/);
-  cleanup(ctx);
-});
-
-test('BM-136 期間の境目はJSTで判定する(UTCでは前日でもJSTでは期間初日の0:30なら入る)', () => {
-  const ctx = createTestDb();
-  const solo = addTask(ctx.db, { title: '単発', status: 'done' });
-  addStatusEvent(ctx.db, solo, 'done', IN_PERIOD);
-  addComment(ctx.db, solo, '期間初日の0:30(JST)', '2026-10-11T15:30:00.000Z'); // JST 10/12 00:30
-  addComment(ctx.db, solo, '前日の23:59(JST)', '2026-10-11T14:59:00.000Z'); // JST 10/11 23:59
-  let item = itemsOf(wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD).workspaces[0])[0];
-  assert.equal(item.comment, '期間初日の0:30(JST)');
-
-  addComment(ctx.db, solo, '期間最終日の23:59(JST)', '2026-10-18T14:59:00.000Z'); // JST 10/18 23:59
-  addComment(ctx.db, solo, '翌日の0:00(JST)', '2026-10-18T15:00:00.000Z'); // JST 10/19 00:00
-  item = itemsOf(wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD).workspaces[0])[0];
-  assert.equal(item.comment, '期間最終日の23:59(JST)');
+  assert.doesNotMatch(withoutCol, /コメント|隠れる一言/);
   cleanup(ctx);
 });
 
@@ -829,7 +815,7 @@ test('BM-156 開始日(C): 開始日が期間内ならステータスが変わ�
   addTask(ctx.db, { title: '開始日が期間の初日', status: 'todo', startDate: '2026-10-12' });
   addTask(ctx.db, { title: '開始日が期間の末日', status: 'todo', startDate: '2026-10-18' });
   addTask(ctx.db, { title: '開始日が来週', status: 'todo', startDate: '2026-10-19' });
-  addTask(ctx.db, { title: '開始日が先週(期日なし)', status: 'do', startDate: '2026-10-11' });
+  addTask(ctx.db, { title: '開始日が先週(期日なし)', status: 'ready', startDate: '2026-10-11' });
   addTask(ctx.db, { title: '開始日なし', status: 'todo' });
   const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
   assert.deepEqual(titlesOf(data), ['開始日が期間の初日', '開始日が期間の末日', '開始日が期間内(TODO)', '開始日が期間内(完了済)'].sort());
@@ -841,9 +827,9 @@ test('BM-156 期間をまたいで進行中(C2): 開始日が期間より前、�
   addTask(ctx.db, { title: 'またぐ(TODO)', status: 'todo', startDate: '2026-10-05', dueDate: '2026-10-30' });
   addTask(ctx.db, { title: 'またぐ(DO)', status: 'do', startDate: '2026-10-11', dueDate: '2026-10-19' });
   addTask(ctx.db, { title: 'またぐが完了済み', status: 'done', startDate: '2026-10-05', dueDate: '2026-10-30' });
-  addTask(ctx.db, { title: '期日がなく開始日だけ先週', status: 'do', startDate: '2026-10-05' });
+  addTask(ctx.db, { title: '期日がなく開始日だけ先週', status: 'ready', startDate: '2026-10-05' });
   addTask(ctx.db, { title: '開始日も期日も来週以降', status: 'todo', startDate: '2026-10-20', dueDate: '2026-10-30' });
-  addTask(ctx.db, { title: '開始日が無く期日が来週以降', status: 'do', dueDate: '2026-10-30' });
+  addTask(ctx.db, { title: '開始日が無く期日が来週以降', status: 'ready', dueDate: '2026-10-30' });
   const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
   assert.deepEqual(titlesOf(data), ['またぐ(DO)', 'またぐ(TODO)'].sort());
   cleanup(ctx);
@@ -854,7 +840,7 @@ test('BM-156 完了日(D): 完了で完了日が期間内なら、ステータ�
   addTask(ctx.db, { title: '完了日が期間内', status: 'done', completedAt: IN_PERIOD });
   addTask(ctx.db, { title: '完了日が期間外', status: 'done', completedAt: '2026-10-01T01:00:00.000Z' });
   addTask(ctx.db, { title: '完了日なし', status: 'done' });
-  addTask(ctx.db, { title: '未完了だが完了日が残っている', status: 'do', completedAt: IN_PERIOD }); // 通常は起きないが、doneでなければ見ない
+  addTask(ctx.db, { title: '未完了だが完了日が残っている', status: 'ready', completedAt: IN_PERIOD }); // 通常は起きないが、doneでなければ見ない
   const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
   assert.deepEqual(titlesOf(data), ['完了日が期間内']);
   cleanup(ctx);
@@ -973,9 +959,9 @@ test('BT-479 触った履歴(E): 期日・開始日が無くステータスも�
   addEvent(ctx.db, a, 'assigned', 'hide', IN_PERIOD);
   const b = addTask(ctx.db, { title: '実行中にした', status: 'ready' });
   addEvent(ctx.db, b, 'running_started', null, IN_PERIOD);
-  const c = addTask(ctx.db, { title: '期間外に触った', status: 'do' });
+  const c = addTask(ctx.db, { title: '期間外に触った', status: 'ready' });
   addEvent(ctx.db, c, 'tag_added', 'x', '2026-10-01T01:00:00.000Z');
-  addTask(ctx.db, { title: '何も触っていない', status: 'do' });
+  addTask(ctx.db, { title: '何も触っていない', status: 'ready' });
   const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
   assert.deepEqual(itemsOf(data.workspaces[0]).map(i => i.title).sort(), ['実行中にした', '担当を変えた']);
   cleanup(ctx);
@@ -985,7 +971,7 @@ test('BT-479 触った履歴(E): 完了済みは対象外(A・Dで拾う)。並�
   const ctx = createTestDb();
   const a = addTask(ctx.db, { title: '完了済みを触った', status: 'done', completedAt: '2026-10-01T01:00:00.000Z' });
   addEvent(ctx.db, a, 'tag_added', 'x', IN_PERIOD);
-  const b = addTask(ctx.db, { title: '並べ替えだけ', status: 'do' });
+  const b = addTask(ctx.db, { title: '並べ替えだけ', status: 'ready' });
   ctx.db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(IN_PERIOD, b.id);
   const data = wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD);
   assert.deepEqual(itemsOf(data.workspaces[0]), []);
@@ -1070,5 +1056,30 @@ test('BT-488 parseReportOptions: excludeTaskIdsは「XX-001」形式の文字列
     assert.equal(wr.parseReportOptions({ ...base, excludeTaskIds: bad }, CONFIG, ctx.db).error, 'invalid_exclude_task_ids', JSON.stringify(bad));
   }
   assert.equal(wr.parseReportOptions({ ...base, excludeTaskIds: Array(501).fill('AL-001') }, CONFIG, ctx.db).error, 'invalid_exclude_task_ids');
+  cleanup(ctx);
+});
+
+test('BT-551 出力ステータスにDOがあれば、現在DOのタスクは期間に関係なく出る。選んでいなければ出ない', () => {
+  const ctx = createTestDb();
+  addTask(ctx.db, { title: '動きの無いDO', status: 'do' });
+  addTask(ctx.db, { title: '動きの無いREADY', status: 'ready' });
+  assert.deepEqual(titlesOf(wr.collectWeeklyReport(ctx.db, CONFIG, PERIOD)), ['動きの無いDO']);
+  assert.deepEqual(titlesOf(wr.collectWeeklyReport(ctx.db, CONFIG, { ...PERIOD, statuses: ['done'] })), []);
+  cleanup(ctx);
+});
+
+test('BT-555 終了日を省略すると上限なしになり、先の開始日・期日も対象になる。応答のtoは空', () => {
+  const ctx = createTestDb();
+  addTask(ctx.db, { title: '来月の期日', status: 'todo', dueDate: '2026-11-20' });
+  addTask(ctx.db, { title: '来年の開始日', status: 'todo', startDate: '2027-02-01' });
+  addTask(ctx.db, { title: '日付なし', status: 'todo' });
+  const report = wr.buildWeeklyReport(ctx.db, CONFIG, { from: PERIOD.from, workspaces: ['alpha'] },
+    { template: wr.DEFAULT_TEMPLATE, columns: wr.DEFAULT_COLUMNS });
+  assert.equal(report.to, '');
+  assert.equal(report.data.to, '');
+  assert.deepEqual(titlesOf(report.data), ['来年の開始日', '来月の期日'].sort());
+  assert.match(report.markdown, /2026-10-12（月） 〜 指定なし/);
+  assert.equal(wr.buildWeeklyCounts(ctx.db, CONFIG, { from: PERIOD.from, to: '' }).to, '');
+  assert.equal(wr.buildWeeklyCounts(ctx.db, CONFIG, { to: PERIOD.to }).error, 'invalid_period');
   cleanup(ctx);
 });

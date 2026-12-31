@@ -1007,6 +1007,7 @@ function serveStatic(req, res) {
   //                           &excludeTaskIds=XX-001,XX-002(BT-488。週報から外すタスク。EPICのIDは配下の子をまとめて外す。
   //                                           POST /api/weekly-report-preview・GET /api/weekly-report-countsも同じ)
   //                                           保存済みの書式で生成(format=mdはダウンロード)
+  //                           to(BT-555)は省略可。省略・空は終了日の指定なし(上限なし)で、応答のtoは空文字
   const weeklyPath = req.url.split('?')[0];
   if (weeklyPath === '/api/weekly-report-template' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1082,7 +1083,7 @@ function serveStatic(req, res) {
       if (q.get('format') === 'md') {
         res.writeHead(200, {
           'Content-Type': 'text/markdown; charset=utf-8',
-          'Content-Disposition': `attachment; filename="weekly-report-${result.from}_${result.to}.md"`,
+          'Content-Disposition': `attachment; filename="weekly-report-${result.from}_${result.to || 'open'}.md"`,
           'Cache-Control': 'no-store',
         });
         res.end(result.markdown);

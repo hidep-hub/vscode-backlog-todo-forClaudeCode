@@ -56,7 +56,8 @@ function getOrCreateWeeklyPane(container) {
         <div class="weekly-custom-range" id="weekly-custom-range" hidden>
           ${renderDateFieldHtml('weekly-from', '', { title: '開始日（クリックでカレンダー）' })}
           <span>〜</span>
-          ${renderDateFieldHtml('weekly-to', '', { title: '終了日（クリックでカレンダー）' })}
+          ${renderDateFieldHtml('weekly-to', '', { title: '終了日（任意。クリックでカレンダー）' })}
+          <button type="button" class="weekly-small-btn" id="weekly-to-clear" title="終了日を指定しない">×</button>
         </div>
         <div class="weekly-hint" id="weekly-range-label"></div>
       </section>
@@ -92,7 +93,7 @@ function getOrCreateWeeklyPane(container) {
         <section class="weekly-section">
           <h4>出力ステータス</h4>
           <div class="weekly-check-list weekly-inline" id="weekly-statuses"></div>
-          <div class="weekly-hint">期日や開始日が期間内のタスク、期日を過ぎた未完了タスク、期間をまたいで進行中のタスク、期間内に担当・タグ・カテゴリ・実行中などを触った未完了のタスクは、ステータスに関わらず出力します。完了日が期間内のタスクは、DONEを選んだ時に出力します。</div>
+          <div class="weekly-hint">期日や開始日が期間内のタスク、期日を過ぎた未完了タスク、期間をまたいで進行中のタスク、期間内に担当・タグ・カテゴリ・実行中などを触った未完了のタスクは、ステータスに関わらず出力します。DOを選ぶと、現在DOのタスクは期間に関係なく出力します。完了日が期間内のタスクは、DONEを選んだ時に出力します。</div>
         </section>
         <section class="weekly-section">
           <h4>表の列</h4>
@@ -123,6 +124,11 @@ function getOrCreateWeeklyPane(container) {
           <button type="button" class="weekly-tab" data-view="source">Markdown（編集可）</button>
         </div>
         <span class="weekly-status" id="weekly-status"></span>
+        <span class="weekly-zoom" role="group" aria-label="プレビューの拡大縮小">
+          <button type="button" class="weekly-small-btn" id="weekly-zoom-out" title="縮小">−</button>
+          <button type="button" class="weekly-small-btn" id="weekly-zoom-reset" title="100%に戻す">100%</button>
+          <button type="button" class="weekly-small-btn" id="weekly-zoom-in" title="拡大">＋</button>
+        </span>
         <button type="button" class="weekly-primary-btn" id="weekly-copy" title="今の内容(手編集を含む)をクリップボードへコピー">コピー</button>
         <button type="button" class="weekly-primary-btn" id="weekly-download" title="今の内容(手編集を含む)を.mdファイルとして保存">mdをダウンロード</button>
       </div>
@@ -148,6 +154,16 @@ function getOrCreateWeeklyPane(container) {
     clearTimeout(weeklyPreviewTimer);
     weeklyPreviewTimer = setTimeout(refreshWeeklyPreview, 250);
   };
+  $('#weekly-to-clear').addEventListener('click', () => {
+    const field = $('#weekly-to');
+    if (!field.value) return;
+    field.value = '';
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  $('#weekly-zoom-out').addEventListener('click', () => setWeeklyZoom(weeklyZoom - WEEKLY_ZOOM_STEP));
+  $('#weekly-zoom-in').addEventListener('click', () => setWeeklyZoom(weeklyZoom + WEEKLY_ZOOM_STEP));
+  $('#weekly-zoom-reset').addEventListener('click', () => setWeeklyZoom(100));
+  setWeeklyZoom(Number(localStorage.getItem(WEEKLY_ZOOM_KEY)) || 100);
   $('#weekly-left').addEventListener('input', schedule);
   $('#weekly-left').addEventListener('change', e => {
     if (e.target.name === 'weekly-range') $('#weekly-custom-range').hidden = e.target.value !== 'custom';
@@ -327,14 +343,15 @@ function weeklySelection() {
 
 // サーバーに渡す期間指定: 今週/先週はrange、任意はfrom/to
 function weeklyPeriodParams(sel) {
-  return sel.range === 'custom' ? { from: sel.from, to: sel.to } : { range: sel.range };
+  return sel.range === 'custom' ? { from: sel.from, ...(sel.to ? { to: sel.to } : {}) } : { range: sel.range };
 }
 
 function renderWeeklyRangeLabel() {
   const sel = weeklySelection();
   const el = weeklyPaneEl.querySelector('#weekly-range-label');
   if (sel.range === 'custom') {
-    el.textContent = sel.from && sel.to ? '' : '開始日と終了日をカレンダーから選ぶと、自動で反映されます';
+    if (!sel.from) el.textContent = '開始日をカレンダーから選ぶと、自動で反映されます（終了日は任意）';
+    else el.textContent = sel.to ? '' : '終了日は指定なし（開始日以降すべて）';
     return;
   }
   const { monday, sunday } = weeklyPresetRange(sel.range);
@@ -360,6 +377,29 @@ function reloadWeeklyReport() {
   refreshWeeklyPreview();
 }
 
+// BT-554: プレビューの拡大縮小。見た目だけで、コピー・ダウンロードするMarkdownは変わらない
+const WEEKLY_ZOOM_KEY = 'weeklyPreviewZoom';
+const WEEKLY_ZOOM_MIN = 40;
+const WEEKLY_ZOOM_MAX = 150;
+const WEEKLY_ZOOM_STEP = 10;
+let weeklyZoom = 100;
+
+function setWeeklyZoom(percent) {
+  weeklyZoom = Math.min(WEEKLY_ZOOM_MAX, Math.max(WEEKLY_ZOOM_MIN, percent));
+  localStorage.setItem(WEEKLY_ZOOM_KEY, String(weeklyZoom));
+  weeklyPaneEl.querySelector('#weekly-preview').style.setProperty('--weekly-zoom', weeklyZoom / 100);
+  weeklyPaneEl.querySelector('#weekly-zoom-reset').textContent = `${weeklyZoom}%`;
+}
+
+// BT-553: コメント列は折り返す。列の位置は選んだ列で変わるので、見出しの文字で探して印を付ける
+function markWeeklyCommentColumn(root) {
+  for (const table of root.querySelectorAll('table')) {
+    const index = [...table.querySelectorAll('thead th')].findIndex(th => th.textContent.trim() === 'コメント');
+    if (index < 0) continue;
+    for (const row of table.rows) if (row.cells[index]) row.cells[index].classList.add('weekly-col-comment');
+  }
+}
+
 function setWeeklyStatus(text, isError = false) {
   const el = weeklyPaneEl.querySelector('#weekly-status');
   el.textContent = text;
@@ -374,7 +414,7 @@ async function refreshWeeklyPreview() {
   if (sel.workspaces.length === 0) { renderWeeklyResult({ markdown: '', warnings: ['対象ワークスペースを1つ以上選んでください'] }); setWeeklyStatus(''); return; }
   if (sel.categories && sel.categories.length === 0) { renderWeeklyResult({ markdown: '', warnings: ['出力カテゴリを1つ以上選んでください'] }); setWeeklyStatus(''); return; }
   if (sel.statuses.length === 0) { renderWeeklyResult({ markdown: '', warnings: ['出力ステータスを1つ以上選んでください'] }); setWeeklyStatus(''); return; }
-  if (sel.range === 'custom' && (!sel.from || !sel.to)) { renderWeeklyResult({ markdown: '', warnings: ['任意期間は、開始日と終了日の両方を選んでください'] }); setWeeklyStatus(''); return; }
+  if (sel.range === 'custom' && !sel.from) { renderWeeklyResult({ markdown: '', warnings: ['任意期間は、開始日を選んでください'] }); setWeeklyStatus(''); return; }
   setWeeklyStatus('生成中...');
   try {
     const res = await fetch('/api/weekly-report-preview', {
@@ -406,6 +446,7 @@ function renderWeeklyPreviewHtml(markdown) {
   const el = weeklyPaneEl.querySelector('#weekly-preview');
   el.innerHTML = m ? m.parse(markdown) : `<pre>${escapeHtml(markdown)}</pre>`;
   decorateWeeklyTaskIds(el);
+  markWeeklyCommentColumn(el);
 }
 
 // BT-480: プレビュー(DOMだけ)のタスクIDを、詳細モーダルを開くクリック対象にし、💬でコメント入力を開けるようにする。
@@ -454,7 +495,7 @@ let weeklyExcluded = []; // 現在の期間で外しているタスク [{id, tit
 let weeklyExcludedKey = null;
 
 function weeklyPeriodKey(sel) {
-  if (sel.range === 'custom') return sel.from && sel.to ? `${sel.from}_${sel.to}` : null;
+  if (sel.range === 'custom') return sel.from ? `${sel.from}_${sel.to}` : null;
   const { monday, sunday } = weeklyPresetRange(sel.range);
   return `${weeklyIsoDate(monday)}_${weeklyIsoDate(sunday)}`;
 }
@@ -608,7 +649,7 @@ async function copyWeeklyMarkdown() {
 // 画面の内容(手編集を含む)をそのままブラウザ側でファイルとして保存する
 function downloadWeeklyMarkdown() {
   const sel = weeklySelection();
-  let stamp = `${sel.from}_${sel.to}`;
+  let stamp = `${sel.from}_${sel.to || 'open'}`;
   if (sel.range !== 'custom') {
     const { monday, sunday } = weeklyPresetRange(sel.range);
     stamp = `${weeklyIsoDate(monday)}_${weeklyIsoDate(sunday)}`;
@@ -686,7 +727,7 @@ async function refreshWeeklyCounts() {
   const sel = weeklySelection();
   const seq = ++weeklyCountsSeq;
   const boxes = weeklyPaneEl.querySelectorAll('.weekly-ws-badges');
-  if (sel.range === 'custom' && (!sel.from || !sel.to)) { for (const b of boxes) b.innerHTML = ''; return; }
+  if (sel.range === 'custom' && !sel.from) { for (const b of boxes) b.innerHTML = ''; return; }
   try {
     const q = new URLSearchParams(weeklyPeriodParams(sel));
     if (sel.statuses.length) q.set('statuses', sel.statuses.join(','));

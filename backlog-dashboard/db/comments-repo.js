@@ -107,19 +107,18 @@ function summarizeForTasks(db, taskIds = null) {
 }
 
 /**
- * 週報用。指定期間内(startIso以上、endExclusiveIso未満。UTCのISO文字列)に投稿されたコメントのうち、
- * タスクごとに最新の1件(本文は全文)を返す。期間外のコメントは対象にしない。
+ * 週報用。タスクごとに最新のコメント1件(本文は全文)を返す。集計期間では絞らない(BT-552)。
  * @returns {Object<number, {id:number, body:string, createdAt:string, createdBy:string}>} 内部task_idをキーとする
  */
-function latestInRangeForTasks(db, taskIds, startIso, endExclusiveIso) {
+function latestForTasks(db, taskIds) {
   if (!Array.isArray(taskIds) || taskIds.length === 0) return {};
   const rows = db.prepare(`
     SELECT c.* FROM task_comments c
     JOIN (SELECT task_id, MAX(id) AS max_id FROM task_comments
-          WHERE task_id IN (${taskIds.map(() => '?').join(',')}) AND created_at >= ? AND created_at < ?
+          WHERE task_id IN (${taskIds.map(() => '?').join(',')})
           GROUP BY task_id) n
       ON n.task_id = c.task_id AND n.max_id = c.id
-  `).all(...taskIds, startIso, endExclusiveIso);
+  `).all(...taskIds);
   const byTaskId = {};
   for (const r of rows) byTaskId[r.task_id] = toCommentItem(r);
   return byTaskId;
@@ -127,5 +126,5 @@ function latestInRangeForTasks(db, taskIds, startIso, endExclusiveIso) {
 
 module.exports = {
   MAX_BODY_LENGTH, PREVIEW_LENGTH,
-  addComment, deleteComment, listComments, listCommentsForTaskId, summarizeForTasks, latestInRangeForTasks,
+  addComment, deleteComment, listComments, listCommentsForTaskId, summarizeForTasks, latestForTasks,
 };
