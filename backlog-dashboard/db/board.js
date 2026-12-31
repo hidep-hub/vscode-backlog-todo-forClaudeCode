@@ -85,6 +85,23 @@ function toTaskItem(row, { statusLabelMap, projectName }) {
   };
 }
 
+// BT-549: 実行セッション(開始の古い順)から、実行中の担当(agentId/runningSince)と、
+// 最後に実行した担当(lastAgentId/lastRunAt)を引く関数を作る。
+function summarizeSessions(rows) {
+  const active = new Map();
+  const last = new Map();
+  for (const row of rows) {
+    last.set(row.task_id, row);
+    if (row.stopped_at === null) active.set(row.task_id, row);
+  }
+  return (taskId) => ({
+    agentId: active.get(taskId)?.agent_id || null,
+    runningSince: active.get(taskId)?.started_at || null,
+    lastAgentId: last.get(taskId)?.agent_id || null,
+    lastRunAt: last.get(taskId)?.started_at || null,
+  });
+}
+
 // 子を持つ親(EPIC)に、子が持っているタグのうち親自身に付いていないものをchildTagsとして付与する(BT-393)。
 // EPICのタグ表示は子から導出する方針(継承はしない)で、絞り込み時に「子がタグを持てば親も出す」ために使う。
 function attachChildTags(item, children) {
@@ -186,14 +203,10 @@ function buildBoardFromDb(db, config, workspace = null, options = {}) {
     db.prepare(`SELECT task_id FROM pins ${scopeClause}`).all(...scopeArgs).map(r => r.task_id));
   const runningTaskIds = new Set(noRowsInScope ? [] :
     db.prepare(`SELECT task_id FROM running_tasks ${scopeClause}`).all(...scopeArgs).map(r => r.task_id));
-  const activeAgentByTaskId = new Map(
-    (noRowsInScope ? [] :
-      db.prepare(`SELECT task_id, agent_id FROM task_execution_sessions
-        ${idPlaceholders ? `WHERE task_id IN (${idPlaceholders}) AND stopped_at IS NULL` : 'WHERE stopped_at IS NULL'}
-        ORDER BY started_at DESC, id DESC`).all(...scopeArgs)
-    )
-      .reverse()
-      .map(row => [row.task_id, row.agent_id])
+  const execution = summarizeSessions(noRowsInScope ? [] :
+    db.prepare(`SELECT task_id, agent_id, started_at, stopped_at FROM task_execution_sessions
+      ${idPlaceholders ? `WHERE task_id IN (${idPlaceholders})` : ''}
+      ORDER BY started_at, id`).all(...scopeArgs)
   );
 
   const dueHistoryByTaskId = tasksRepo.listDueDateHistory(db, taskIds);
@@ -233,14 +246,14 @@ function buildBoardFromDb(db, config, workspace = null, options = {}) {
       const childItem = toTaskItem(childRow, { statusLabelMap, projectName });
       childItem.todayFlag = pinnedTaskIds.has(childRow.id);
       childItem.running = runningTaskIds.has(childRow.id);
-      childItem.agentId = activeAgentByTaskId.get(childRow.id) || null;
+      Object.assign(childItem, execution(childRow.id));
       return childItem;
     });
     item.children = children;
     attachChildTags(item, children);
     item.todayFlag = pinnedTaskIds.has(row.id);
     item.running = runningTaskIds.has(row.id);
-    item.agentId = activeAgentByTaskId.get(row.id) || null;
+    Object.assign(item, execution(row.id));
     if (childRows.length > 0) {
       item.childrenTotal = childRows.length;
       item.childrenDone = childRows.filter(c => c.status === 'done').length;
@@ -383,19 +396,17 @@ function buildTaskDetail(db, config, displayId) {
 
   const pinnedTaskIds = new Set(db.prepare(`SELECT task_id FROM pins WHERE task_id IN (${placeholders})`).all(...relevantIds).map(r => r.task_id));
   const runningTaskIds = new Set(db.prepare(`SELECT task_id FROM running_tasks WHERE task_id IN (${placeholders})`).all(...relevantIds).map(r => r.task_id));
-  const activeAgentByTaskId = new Map(
-    db.prepare(`SELECT task_id, agent_id FROM task_execution_sessions
-      WHERE task_id IN (${placeholders}) AND stopped_at IS NULL
-      ORDER BY started_at DESC, id DESC`).all(...relevantIds)
-      .reverse()
-      .map(row => [row.task_id, row.agent_id])
+  const execution = summarizeSessions(
+    db.prepare(`SELECT task_id, agent_id, started_at, stopped_at FROM task_execution_sessions
+      WHERE task_id IN (${placeholders})
+      ORDER BY started_at, id`).all(...relevantIds)
   );
 
   const projectName = workspaceToProjectName[row.workspace] || row.workspace;
   const item = toTaskItem(row, { statusLabelMap, projectName });
   item.todayFlag = pinnedTaskIds.has(row.id);
   item.running = runningTaskIds.has(row.id);
-  item.agentId = activeAgentByTaskId.get(row.id) || null;
+  Object.assign(item, execution(row.id));
   // BM-136: 詳細(完全なitem)にだけコメント全件(新しい順)を載せる。子タスクの分は件数と最新1件のみ。
   item.comments = commentsRepo.listCommentsForTaskId(db, row.id);
   // BT-513: 詳細(完全なitem)にだけ添付の一覧(貼った順)を載せる。子タスクの分は件数のみ。
@@ -405,7 +416,7 @@ function buildTaskDetail(db, config, displayId) {
     const childItem = toTaskItem(childRow, { statusLabelMap, projectName });
     childItem.todayFlag = pinnedTaskIds.has(childRow.id);
     childItem.running = runningTaskIds.has(childRow.id);
-    childItem.agentId = activeAgentByTaskId.get(childRow.id) || null;
+    Object.assign(childItem, execution(childRow.id));
     return childItem;
   });
   item.children = children;

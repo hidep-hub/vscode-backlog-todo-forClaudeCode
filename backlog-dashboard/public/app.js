@@ -653,7 +653,7 @@ function setSettingsTab(tab) {
   }
   if (active === 'global') populateGlobalSettings();
   else populateColumnVisibility();
-  if (active === 'avatar') renderAvatarSettings(); // BT-548
+  if (active === 'avatar') { renderAvatarSettings(); populateCardAvatarSettings(); } // BT-548 / BT-549
 }
 
 document.querySelectorAll('.settings-tab').forEach(btn => {
@@ -3978,6 +3978,26 @@ const settingsCardSizeEl = document.getElementById('settings-card-size');
 const settingsDescriptionZoomEl = document.getElementById('settings-description-zoom');
 const settingsSmartAddEl = document.getElementById('settings-smart-add');
 
+// BT-549: アバタータブの表示設定
+const settingsCardAvatarEl = document.getElementById('settings-card-avatar');
+const settingsCardAvatarHideOwnEl = document.getElementById('settings-card-avatar-hide-own');
+function populateCardAvatarSettings() {
+  const { show, hideOwn } = cardAvatarOptions();
+  settingsCardAvatarEl.checked = show;
+  settingsCardAvatarHideOwnEl.checked = hideOwn;
+  settingsCardAvatarHideOwnEl.disabled = !show;
+}
+for (const el of [settingsCardAvatarEl, settingsCardAvatarHideOwnEl]) {
+  el.addEventListener('change', () => {
+    const settings = loadSettings();
+    settings.cardAvatar = settingsCardAvatarEl.checked;
+    settings.cardAvatarHideOwn = settingsCardAvatarHideOwnEl.checked;
+    saveSettings(settings);
+    populateCardAvatarSettings();
+    if (viewMode === 'board' && lastBoardData) renderBoard(lastBoardData);
+  });
+}
+
 // 全体設定タブを開いた時に、各欄へ現在値を反映する（BT-428）
 function populateGlobalSettings() {
   populateColumnOrder();
@@ -4751,6 +4771,7 @@ function renderBoard(data) {
   lastBoardScrollKey = boardScrollKey;
 
   boardEl.innerHTML = '';
+  closeChildHoverTip(); // BT-549: アンカーが作り直されるため
   renderRunningStrip(data);
   renderWorkspaceSummary(data);
 
@@ -4953,14 +4974,12 @@ function renderBoard(data) {
       // BT-450: 通常カードはタイトル先頭のチップで目立たせ、窮屈な完了列(compact)だけ従来どおりID行の小アイコン
       const epicTitleChip = (isEpic && !isCompact) ? '<span class="epic-title-chip" title="親タスク（子タスクを束ねるEpic）"><span class="material-icon icon-stacks"></span></span>' : '';
       const epicIcon = (isEpic && isCompact) ? '<span class="epic-icon" title="親タスク（子タスクを束ねるEpic）"><span class="material-icon icon-stacks"></span></span>' : '';
-      // BT-474: 通常・子・EPICをアイコンで区別する。完了列(compact)は表示密度を優先して付けない。
-      const singleTitleChip = (!isEpic && !item.parentId && !isCompact) ? SINGLE_TITLE_CHIP_HTML : '';
-      const childTitleChip = (!isEpic && item.parentId && !isCompact) ? CHILD_TITLE_CHIP_HTML : '';
+      // BT-549: ボードのアイコンはEPICだけ(単発・子には付けない)。
 
       const idHtml = id ? `<div class="card-id">${spinnerHtml}${epicIcon}${parentEpicLinkHtml}<span>${id}</span>${originIcon}</div>` : (originIcon || epicIcon ? `<div class="card-id">${spinnerHtml}${epicIcon}${originIcon}</div>` : '');
       // BT-508: リスト表示はタイトルが1行で省略されるため、全文をツールチップで見られるようにする
       const titleAttr = (isListView || isMiniView) ? ` title="${escapeHtml(item.title)}"` : '';
-      const titleHtml = showField('title') ? `<div class="card-title"${titleAttr}>${epicTitleChip}${singleTitleChip}${childTitleChip}${escapeHtml(item.title)}</div>` : '';
+      const titleHtml = showField('title') ? `<div class="card-title"${titleAttr}>${epicTitleChip}${escapeHtml(item.title)}</div>` : '';
       // BM-111: ワークスペースを1つに絞っているとき(currentFilterが非空)は全カード同じ値になり
       // 情報量がゼロなので出さない(Plan Board側のwsBadge/BM-012と同じ考え方)。
       // レーン表示中(laneKey!==null)はレーン見出しに既にワークスペース名が出ているため、
@@ -5013,10 +5032,14 @@ function renderBoard(data) {
 
       // BM-136: 最新コメントを1行で出す（コメントなしのカードは行を出さず、高さを変えない）。
       // 完了カラム(compact)にも出す（完了時点の最後の状況が分かるように）。文字サイズはcompact用の変数に連動する。
-      // EPICはEPIC自身のコメントのみ。
-      const commentLineHtml = commentLogic.buildCardCommentHtml(item.latestComment);
+      // EPICはEPIC自身のコメントのみ。BT-549: 実行中はその日時を出す。
+      const commentLineHtml = commentLogic.buildCardCommentHtml(item.latestComment, new Date(), avatarLogic.runningInfo(item));
 
       card.innerHTML = `${pinHtml}${cardActionsHtml}${idHtml}${titleHtml}${metaHtml}${commentLineHtml}${cornerFooterHtml}`;
+
+      // BT-549: 担当アバター。リストのEPIC行には出さない(子の行に出る)
+      if (!isCompact && !(isListView && isEpic)) addCardAvatar(card, item, isListView);
+      if (!isCompact && !isListView && isEpic) attachChildHoverTip(card, item);
 
       // BT-516: リスト表示のEPICは、配下の子を全件、枠の中にインデントして並べる
       if (isListView && isEpic) {
@@ -10262,7 +10285,7 @@ function buildMiniBoard(epic) {
 
       const childSpinner = child.running ? '<span class="running-spinner"></span>' : '';
       const childId = child.id ? `<div class="card-id">${childSpinner}${escapeHtml(child.id)}</div>` : '';
-      const childTitle = `<div class="card-title">${isDoneCol ? '' : CHILD_TITLE_CHIP_HTML}${escapeHtml(child.title)}</div>`;
+      const childTitle = `<div class="card-title">${escapeHtml(child.title)}</div>`;
 
       const mParts = [];
       if (child.category && child.category !== '-') {
@@ -10575,6 +10598,54 @@ function attachListChildren(card, epic, colMatch) {
   }
 }
 
+// BT-549: 担当アバターの表示設定(初期値: 表示する / 自分で作って自分で対応したものも表示する)
+function cardAvatarOptions() {
+  const settings = loadSettings();
+  return { show: settings.cardAvatar !== false, hideOwn: settings.cardAvatarHideOwn === true };
+}
+
+// BT-549: タイル・ミニカードは右側の薄い背景、リストは右端の丸アイコン
+function addCardAvatar(el, item, asIcon) {
+  const agentId = avatarLogic.cardAvatarAgent(item, cardAvatarOptions());
+  if (!agentId) return;
+  if (asIcon) {
+    el.classList.add('has-avatar-icon');
+    el.insertAdjacentHTML('beforeend', `<span class="card-avatar-icon">${commentLogic.buildCommentAuthorHtml(agentId)}</span>`);
+    return;
+  }
+  const meta = avatarLogic.agentMeta(agentId);
+  el.classList.add('has-avatar-bg');
+  el.insertAdjacentHTML('afterbegin', `<img class="card-avatar-bg${meta.custom ? ' avatar-custom' : ''}" src="${escapeHtml(meta.icon)}" alt="" aria-hidden="true">`);
+}
+
+// BT-549: EPICアイコン・子タスク数バッジのマウスオーバーで子タスクの一覧を出す(boardが持つ情報だけで作る)
+function closeChildHoverTip() {
+  document.querySelector('.child-hover-tip')?.remove();
+}
+
+function attachChildHoverTip(card, epic) {
+  card.querySelectorAll('.epic-title-chip, .card-badge').forEach((anchor) => {
+    anchor.title = ''; // ブラウザ標準のツールチップ(カードや題名のものを含む)と重ねない
+    anchor.addEventListener('mouseenter', () => {
+      closeChildHoverTip();
+      const tip = document.createElement('div');
+      tip.className = 'child-hover-tip';
+      tip.innerHTML = buildTaskQuickTipChildTreeHtml(epic);
+      if (!tip.firstChild) return;
+      document.body.appendChild(tip);
+      const rect = anchor.getBoundingClientRect();
+      const left = Math.min(rect.left, window.innerWidth - tip.offsetWidth - 8);
+      const below = rect.bottom + 6;
+      const top = below + tip.offsetHeight > window.innerHeight ? rect.top - tip.offsetHeight - 6 : below;
+      tip.style.left = `${Math.max(8, left)}px`;
+      tip.style.top = `${Math.max(8, top)}px`;
+    });
+    anchor.addEventListener('mouseleave', closeChildHoverTip);
+  });
+}
+document.addEventListener('mousedown', closeChildHoverTip, true);
+document.addEventListener('scroll', closeChildHoverTip, true);
+
 // BT-531: リストの子の行の右端に出す、目印(成果物・画像)と外部Issue番号。
 function buildListChildMarksHtml(child) {
   const marks = [
@@ -10600,6 +10671,7 @@ function buildListChildrenEl(epic, children, colMatch) {
     row.dataset.taskId = child.id;
     row.title = `${child.id} ${child.title}（${child.status || child.statusCode}）`;
     row.innerHTML = `<span class="list-child-id">${child.running ? '<span class="running-spinner"></span>' : ''}${escapeHtml(child.id)}</span><span class="list-child-title">${escapeHtml(child.title)}</span>${buildListChildMarksHtml(child)}`;
+    addCardAvatar(row, child, true); // BT-549
     row.addEventListener('click', (ev) => {
       if (selectionMode) return; // 選択モード中はEPICカードの選択として扱う(バブリングさせる)
       ev.stopPropagation();

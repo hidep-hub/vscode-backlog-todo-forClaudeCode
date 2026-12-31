@@ -224,6 +224,11 @@
       <!-- BT-548: AI・ユーザーのアバター差し替え -->
       <div class="settings-tab-panel" id="settings-tab-avatar" role="tabpanel" hidden>
         <p class="column-order-hint">実行中の表示・コメント・履歴で使う画像です。すべてのワークスペースに適用されます。</p>
+        <div class="settings-group">
+          <label class="settings-check"><input type="checkbox" id="settings-card-avatar"> ボードのカードに担当アバターを表示する</label>
+          <label class="settings-check"><input type="checkbox" id="settings-card-avatar-hide-own"> 自分で作って自分で対応したタスクには表示しない</label>
+          <p class="column-order-hint">担当は最後に実行した人です。一度も実行していないタスクは作成者になります（この端末のブラウザに保存）。</p>
+        </div>
         <ul class="avatar-list" id="avatar-settings-list"></ul>
         <div class="avatar-editor" id="avatar-editor" hidden>
           <h4 id="avatar-editor-title"></h4>

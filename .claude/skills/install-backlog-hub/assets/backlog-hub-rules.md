@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.48.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514、BM-184、BT-511、BT-519、BT-543、BT-551、BT-552、BT-555、BT-548。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.49.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514、BM-184、BT-511、BT-519、BT-543、BT-551、BT-552、BT-555、BT-548、BT-549。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -196,6 +196,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
   - **アバター画像の差し替え（BT-548、API 2.48.0）**: AI・ユーザーのアバターを差し替える。対象`agent`は`claude-code`/`codex`/`kiro`/`kiro-crew`/`user`（全ワークスペース共通）。DBは使わず`<backlogDir>/avatars/<agent>.png`に置き、**バックアップの対象に含む**。画面は設定の「アバター」タブ
     - `GET /api/avatars` → `{avatars:{<agent>:url}}`（差し替え済みだけ）/ `GET /api/avatar/<agent>?v=…`（配信）/ `POST /api/upload-avatar?agent=<agent>`（本文はPNGのバイナリ。1MBまで。PNG以外は415、超過は413、不正な`agent`は400）/ `POST /api/delete-avatar {agent}`（初期画像に戻す）
     - overview（`GET /api/workspace-overview`・WebSocket）に`avatars`が付き、差し替えは開いている画面にも反映される。画面は位置と拡大を調整して256×256のPNGにしてから送る（丸抜きは表示側で行い、画像には焼き込まない）。差し替えは利用者の好みの設定なので、AIは指示が無い限り行わない
+  - **ボードの担当表示(BT-549、API 2.49.0)**: `GET /api/board`・`GET /api/task/:id`・WebSocketのitem(子にも)に、実行中の開始日時`runningSince`(実行中でなければ`null`)、最後に実行した担当`lastAgentId`とその開始日時`lastRunAt`(一度も実行していなければ`null`)が付く。画面はこの担当(無ければ作成者)のアバターをカードに出す。AIが`toggle-running`に自身の`actor`を渡すと、そのAIが担当として表示される
 
 ## ステータス値の意味（`todo` / `ready` / `do` / `done`）
 - 4値のみ（`未着手`→`todo`、`未着手（素材あり）`→`ready`、`進行中`→`do`、`完了`→`done`）

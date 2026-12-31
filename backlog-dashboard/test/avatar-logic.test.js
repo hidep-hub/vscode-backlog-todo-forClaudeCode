@@ -27,3 +27,25 @@ test('computePlacementは枠を覆う倍率を1とし、範囲外の移動と倍
   assert.deepEqual([contain.zoom, contain.width, contain.height, contain.y], [0.5, 200, 100, 50]);
   assert.equal(logic.computePlacement({ w: 100, h: 100, stage: 200, zoom: 99 }).zoom, logic.MAX_ZOOM);
 });
+
+test('BT-549: 担当は最後に実行した人、無ければ作成者。完了と設定では出さない', () => {
+  const mine = { origin: 'user', statusCode: 'todo' };
+  assert.equal(logic.cardAvatarAgent(mine), 'user');
+  assert.equal(logic.cardAvatarAgent(mine, { hideOwn: true }), null);
+  assert.equal(logic.cardAvatarAgent(mine, { show: false }), null);
+  assert.equal(logic.cardAvatarAgent({ ...mine, statusCode: 'done' }), null);
+  assert.equal(logic.cardAvatarAgent({ ...mine, origin: 'claude' }, { hideOwn: true }), 'claude-code');
+  const epic = { ...mine, children: [
+    { lastAgentId: 'codex', lastRunAt: '2026-01-02T00:00:00Z' },
+    { lastAgentId: 'kiro', lastRunAt: '2026-01-01T00:00:00Z' },
+  ] };
+  assert.equal(logic.cardAvatarAgent(epic, { hideOwn: true }), 'codex');
+});
+
+test('BT-549: 実行中はコメント行に日時と実行中を出し、コメントはツールチップに残す', () => {
+  const info = logic.runningInfo({ running: true, children: [{ running: true, runningSince: '2026-01-02T03:04:00Z', agentId: 'codex' }] });
+  assert.deepEqual(info, { since: '2026-01-02T03:04:00Z', agentId: 'codex' });
+  const html = commentLogic.buildCardCommentHtml({ body: '前のコメント', createdAt: '2026-01-01T00:00:00Z', createdBy: 'user' }, new Date(), info);
+  assert.ok(html.includes('01/02 12:04') && html.includes('>実行中<'));
+  assert.ok(html.includes('前のコメント') && html.includes('comment-avatar-codex'));
+});
