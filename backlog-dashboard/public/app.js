@@ -99,6 +99,7 @@ function closeOnEscape(el, visibleClass, close) {
     } else if (!isTopmostDialog(el)) {
       return;
     }
+    if (importFilterPopup.isOpen()) return; // BT-543: 絞り込みの小窓を先にEscで閉じる
     if (dueDatePickerEl) return; // 期日カレンダー表示中は、カレンダー側のEscで先に閉じる（BT-354）
     if (wsFilterMenuOpen) return; // BM-029: ワークスペース絞り込みドロップダウン表示中は、そちら側のEscで先に閉じる
     if (parentFieldListOpen) return; // BT-432: 親タスク候補リスト表示中は、リスト側のEscで先に閉じる
@@ -1096,6 +1097,7 @@ function getOrCreateGithubImportModal() {
         <div class="github-import-body" id="github-import-body">
           <p class="github-import-placeholder">プロジェクトを選択してください。</p>
         </div>
+        <p class="import-label-note">取り込むと、Issueに「backlog-todo」ラベルが付きます。連携の目印なので、外さないでください。</p>
         <div class="github-import-footer">
           <span id="github-import-selected-count">0件選択中</span>
           ${renderImportBulkStatusHtml('github')}
@@ -1141,6 +1143,7 @@ function getOrCreateGithubImportModal() {
         <div class="github-import-body" id="gitlab-import-body">
           <p class="github-import-placeholder">ワークスペースを選択してください。</p>
         </div>
+        <p class="import-label-note">取り込むと、Issueに「backlog-todo」ラベルが付きます。連携の目印なので、外さないでください。</p>
         <div class="github-import-footer">
           <span id="gitlab-import-selected-count">0件選択中</span>
           ${renderImportBulkStatusHtml('gitlab')}
@@ -1166,7 +1169,9 @@ function getOrCreateGithubImportModal() {
   githubImportEl.querySelector('#github-import-filter-closed').addEventListener('change', renderGithubImportIssueList);
   githubImportEl.querySelector('#github-import-filter-imported').addEventListener('change', renderGithubImportIssueList);
   githubImportEl.querySelector('#github-import-body').addEventListener('change', (e) => {
-    if (e.target.classList.contains('github-issue-checkbox')) updateGithubImportSelection();
+    if (!e.target.classList.contains('github-issue-checkbox')) return;
+    toggleImportKey(githubImportSelectedNumbers, e.target.dataset.issueNumber, e.target.checked);
+    updateGithubImportSelection();
   });
   githubImportEl.querySelector('#github-import-execute-btn').addEventListener('click', executeGithubImport);
   closeOnEscape(githubImportEl, 'modal-visible', closeGithubImportModal);
@@ -1181,7 +1186,7 @@ function getOrCreateGithubImportModal() {
     const bulk = e.target.closest('.import-bulk-status');
     if (!bulk || !bulk.value) return;
     const source = bulk.dataset.source;
-    applyImportBulkStatus(source, githubImportEl.querySelector(`#${source}-import-body`), bulk.value);
+    applyImportBulkStatus(source, bulk.value);
     bulk.value = '';
   });
 
@@ -1226,10 +1231,14 @@ function getOrCreateGithubImportModal() {
       let next = row && row.nextElementSibling;
       while (next && next.classList.contains('import-row-child')) {
         const cb = next.querySelector('.redmine-issue-checkbox:not(:disabled)');
-        if (cb) cb.checked = true;
+        if (cb) {
+          cb.checked = true;
+          redmineImportSelectedKeys.add(cb.dataset.issueKey);
+        }
         next = next.nextElementSibling;
       }
     }
+    toggleImportKey(redmineImportSelectedKeys, e.target.dataset.issueKey, e.target.checked);
     updateRedmineImportSelection();
   });
   githubImportEl.querySelector('#redmine-import-execute-btn').addEventListener('click', executeRedmineImport);
@@ -1246,7 +1255,9 @@ function getOrCreateGithubImportModal() {
     if (e.target.closest('#gitlab-import-load-more-btn')) loadGitlabImportList({ reset: false });
   });
   githubImportEl.querySelector('#gitlab-import-body').addEventListener('change', (e) => {
-    if (e.target.classList.contains('gitlab-issue-checkbox')) updateGitlabImportSelection();
+    if (!e.target.classList.contains('gitlab-issue-checkbox')) return;
+    toggleImportKey(gitlabImportSelectedKeys, e.target.dataset.issueKey, e.target.checked);
+    updateGitlabImportSelection();
   });
   githubImportEl.querySelector('#gitlab-import-execute-btn').addEventListener('click', executeGitlabImport);
 
@@ -1261,10 +1272,13 @@ function getOrCreateGithubImportModal() {
     if (resizer) autoFitImportColWidth(resizer);
   });
 
+  wireImportListView(githubImportEl); // BT-543
+
   return githubImportEl;
 }
 
 function closeGithubImportModal() {
+  importFilterPopup.close();
   if (githubImportEl) githubImportEl.classList.remove('modal-visible');
   hideImportTip(); // BM-099: モーダルを閉じてもツールチップが残らないようにする
   flashImportedCards(); // BT-520
@@ -1357,6 +1371,7 @@ function flashImportedCards() {
 function switchImportSourceTab(source) {
   if (source !== 'github' && source !== 'redmine' && source !== 'gitlab') return;
   importSourceTab = source;
+  importFilterPopup.close();
   const el = githubImportEl;
   el.querySelectorAll('.import-source-tab').forEach((btn) => {
     const active = btn.dataset.source === source;
@@ -1388,10 +1403,12 @@ const IMPORT_COLS_GITHUB = [
   IMPORT_COL_CHECK,
   { key: 'id', label: '#', width: '64px' },
   IMPORT_COL_TITLE,
-  { key: 'state', label: '状態', width: '72px' },
-  { key: 'imported', label: '取込', width: '100px' },
-  { key: 'taskid', label: '番号', width: '84px' },
-  { key: 'backlog', label: 'backlog', width: '96px' },
+  { key: 'labels', label: 'ラベル', width: '180px' },
+  { key: 'state', label: '状態', width: '80px' },
+  { key: 'updated', label: '更新日', width: '100px' },
+  { key: 'imported', label: 'backlog取込', width: '120px' },
+  { key: 'taskid', label: 'backlog-No', width: '112px' },
+  { key: 'backlog', label: 'backlog-STS', width: '124px' },
 ];
 // BM-099: 件名だけだと分かりにくいため、担当・バージョンの列を追加
 const IMPORT_COLS_REDMINE = [
@@ -1402,20 +1419,23 @@ const IMPORT_COLS_REDMINE = [
   { key: 'version', label: 'バージョン', width: '110px' },
   { key: 'state', label: 'ステータス', width: '104px' },
   { key: 'due', label: '期日', width: '92px' },
-  { key: 'imported', label: '取込', width: '100px' },
-  { key: 'taskid', label: '番号', width: '84px' },
-  { key: 'backlog', label: 'backlog', width: '96px' },
+  { key: 'updated', label: '更新日', width: '100px' },
+  { key: 'imported', label: 'backlog取込', width: '120px' },
+  { key: 'taskid', label: 'backlog-No', width: '112px' },
+  { key: 'backlog', label: 'backlog-STS', width: '124px' },
 ];
 // BM-074: GitLabは階層化しない(方針F)ため子の概念が無く、列構成はRedmineと同じ形で流用できる
 const IMPORT_COLS_GITLAB = [
   IMPORT_COL_CHECK,
   { key: 'id', label: '#', width: '64px' },
   IMPORT_COL_TITLE,
-  { key: 'state', label: '状態', width: '72px' },
+  { key: 'labels', label: 'ラベル', width: '180px' },
+  { key: 'state', label: '状態', width: '80px' },
   { key: 'due', label: '期日', width: '92px' },
-  { key: 'imported', label: '取込', width: '100px' },
-  { key: 'taskid', label: '番号', width: '84px' },
-  { key: 'backlog', label: 'backlog', width: '96px' },
+  { key: 'updated', label: '更新日', width: '100px' },
+  { key: 'imported', label: 'backlog取込', width: '120px' },
+  { key: 'taskid', label: 'backlog-No', width: '112px' },
+  { key: 'backlog', label: 'backlog-STS', width: '124px' },
 ];
 
 // BT-511: 取り込み時のbacklogステータス。選んだ値は再描画(絞り込み・さらに読み込む)をまたいで保持する
@@ -1479,22 +1499,167 @@ function setImportStatus(source, select, code) {
   select.className = `import-status-select st-${code}`;
 }
 
-// 選択中の行をまとめて変更する。GitHubの子行はチェックできないため、選択中の親に追従させる
-function applyImportBulkStatus(source, bodyEl, code) {
-  let parentChecked = false;
-  for (const row of bodyEl.querySelectorAll('.import-row:not(.import-row-head)')) {
-    const checkbox = row.querySelector('input[type="checkbox"]');
-    const checked = !!(checkbox && checkbox.checked);
-    const isChild = row.classList.contains('import-row-child');
-    if (!isChild) parentChecked = checked;
-    const select = row.querySelector('.import-status-select');
-    if (select && (checked || (source === 'github' && isChild && parentChecked))) setImportStatus(source, select, code);
+// 選択中の行(絞り込みで隠れた行を含む)をまとめて変更する。GitHubの子行はチェックできないため、選択中の親に追従させる
+function applyImportBulkStatus(source, code) {
+  const ops = importSourceOps(source);
+  const issues = new Map(ops.issues().map((i) => [ops.keyOf(i), i]));
+  for (const key of ops.selected()) {
+    const children = source === 'github' ? ((issues.get(key) || {}).childIssueNumbers || []).map(String) : [];
+    for (const k of [key, ...children]) {
+      if (issues.has(k) && !issues.get(k).alreadyImported) importStatusChoices[source].set(k, code);
+    }
   }
+  if (ops.issues().length) ops.render();
 }
 
 function renderImportBulkStatusHtml(source) {
   const options = Object.entries(IMPORT_STATUS_LABELS).map(([code, label]) => `<option value="${code}">${label}</option>`).join('');
   return `<select class="import-bulk-status" data-source="${source}" aria-label="選択中のステータスをまとめて変更"><option value="">選択中のステータスを一括変更...</option>${options}</select>`;
+}
+
+// --- BT-543: 並べ替え・絞り込み・表示中の一括選択(3タブ共通) ---
+// 漏斗の形(並べ替えの▲▼と見分けられるように)。絞り込み中は塗りつぶしの背景になる
+const IMPORT_FILTER_SVG = '<svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M1.5 2h13a.5.5 0 0 1 .39.81L10 8.9V14a.5.5 0 0 1-.72.45l-3-1.5A.5.5 0 0 1 6 12.5V8.9L1.11 2.81A.5.5 0 0 1 1.5 2z"/></svg>';
+// 上下の三角。並べ替えていない時は両方とも枠線だけで、昇順は上、降順は下を塗りつぶす
+function importSortSvg(dir) {
+  const on = (side) => (dir === side ? ' class="is-on"' : '');
+  return `<svg class="import-sort-icon" viewBox="0 0 10 14" width="9" height="13" aria-hidden="true"><path${on('asc')} d="M5 1 9 6H1z"/><path${on('desc')} d="M5 13 1 8h8z"/></svg>`;
+}
+const importViews = { github: { filters: {}, sort: null }, redmine: { filters: {}, sort: null }, gitlab: { filters: {}, sort: null } };
+
+// ワークスペースを変えると候補の値が変わるため、絞り込みだけ解除する(並べ順は残す)
+function resetImportFilters(source) {
+  importViews[source].filters = {};
+  importFilterPopup.close();
+}
+
+function importSourceOps(source) {
+  if (source === 'github') {
+    return {
+      issues: () => githubImportAllIssues, keyOf: (i) => String(i.number), selected: () => githubImportSelectedNumbers,
+      checkbox: '.github-issue-checkbox', keyAttr: 'issueNumber', render: renderGithubImportIssueList, update: updateGithubImportSelection,
+    };
+  }
+  if (source === 'redmine') {
+    return {
+      issues: () => redmineImportAllIssues, keyOf: (i) => i.key, selected: () => redmineImportSelectedKeys,
+      checkbox: '.redmine-issue-checkbox', keyAttr: 'issueKey', render: renderRedmineImportIssueList, update: updateRedmineImportSelection,
+    };
+  }
+  return {
+    issues: () => gitlabImportAllIssues, keyOf: (i) => i.key, selected: () => gitlabImportSelectedKeys,
+    checkbox: '.gitlab-issue-checkbox', keyAttr: 'issueKey', render: renderGitlabImportIssueList, update: updateGitlabImportSelection,
+  };
+}
+
+// 並べ替え・絞り込みで使う、1件分の列の値
+function importRowValues(source, issue) {
+  const key = importSourceOps(source).keyOf(issue);
+  const tasks = issue.importedTasks || [];
+  const description = source === 'github' ? issue.body : issue.description;
+  const notImported = issue.importedElsewhere ? '別環境で取込済' : '未取込';
+  return {
+    id: Number(key),
+    title: issue.title,
+    labels: (issue.labels || []).map((l) => l.name),
+    state: source === 'github' ? issue.state : issue.statusName,
+    updated: importListLogic.toLocalDate(issue.updatedAt),
+    due: issue.dueDate || '',
+    assignee: issue.assignee || '',
+    version: issue.version || '',
+    imported: issue.alreadyImported ? '取込済' : notImported,
+    taskid: tasks.map((t) => t.id),
+    backlog: issue.alreadyImported
+      ? tasks.map((t) => IMPORT_STATUS_LABELS[t.status] || '')
+      : IMPORT_STATUS_LABELS[getImportStatus(source, key, issue.state, description)],
+  };
+}
+
+function renderImportLabelsHtml(labels) {
+  return (labels || []).map((l) => {
+    const style = l.color ? ` style="--label-color:${l.color}"` : '';
+    return `<span class="import-label"${style} title="${escapeHtml(l.name)}">${escapeHtml(l.name)}</span>`;
+  }).join('');
+}
+
+// 0件でも見出しは残す(絞り込みを解除できるように)。再描画でスクロール位置が戻らないようにする
+function setImportTable(source, bodyEl, cols, rows, emptyMessage, afterHtml = '') {
+  const { scrollTop, scrollLeft } = bodyEl;
+  const empty = rows.length ? '' : `<p class="github-import-placeholder">${emptyMessage}</p>`;
+  bodyEl.innerHTML = renderImportTable(source, cols, rows.join('')) + empty + afterHtml;
+  bodyEl.scrollTop = scrollTop;
+  bodyEl.scrollLeft = scrollLeft;
+}
+
+function toggleImportKey(set, key, checked) {
+  if (checked) set.add(key);
+  else set.delete(key);
+}
+
+function visibleImportCheckboxes(source) {
+  return [...githubImportEl.querySelectorAll(`#${source}-import-body ${importSourceOps(source).checkbox}:not(:disabled)`)];
+}
+
+// 「N件選択中」。絞り込みで隠れた選択は残るので件数を併記し、見出しのチェックも合わせる
+function importSelectionLabel(source) {
+  const ops = importSourceOps(source);
+  const boxes = visibleImportCheckboxes(source);
+  const visibleChecked = boxes.filter((b) => b.checked).length;
+  const all = githubImportEl.querySelector(`#${source}-import-body .import-select-all`);
+  if (all) {
+    all.disabled = boxes.length === 0;
+    all.checked = boxes.length > 0 && visibleChecked === boxes.length;
+    all.indeterminate = visibleChecked > 0 && visibleChecked < boxes.length;
+  }
+  const count = ops.selected().size;
+  const hidden = count - visibleChecked;
+  return hidden > 0 ? `${count}件選択中（うち非表示${hidden}件）` : `${count}件選択中`;
+}
+
+function openImportFilter(source, key, anchor) {
+  const ops = importSourceOps(source);
+  const view = importViews[source];
+  const type = importListLogic.FILTER_TYPES[key];
+  importFilterPopup.open({
+    anchor,
+    host: githubImportEl,
+    key,
+    type,
+    filter: view.filters[key],
+    options: type === 'set'
+      ? importListLogic.setOptions(ops.issues().map((i) => importRowValues(source, i)), key, (view.filters[key] || {}).values)
+      : [],
+    onChange: (filter) => {
+      view.filters[key] = filter;
+      ops.render();
+    },
+  });
+}
+
+function wireImportListView(modalEl) {
+  modalEl.addEventListener('click', (e) => {
+    const panel = e.target.closest('.import-source-panel');
+    if (!panel) return;
+    const source = panel.dataset.sourcePanel;
+    const sortBtn = e.target.closest('[data-sort-key]');
+    if (sortBtn) {
+      importViews[source].sort = importListLogic.nextSort(importViews[source].sort, sortBtn.dataset.sortKey);
+      importSourceOps(source).render();
+      return;
+    }
+    const filterBtn = e.target.closest('[data-filter-key]');
+    if (filterBtn) openImportFilter(source, filterBtn.dataset.filterKey, filterBtn);
+  });
+  modalEl.addEventListener('change', (e) => {
+    if (!e.target.classList.contains('import-select-all')) return;
+    const source = e.target.closest('.import-source-panel').dataset.sourcePanel;
+    const ops = importSourceOps(source);
+    for (const box of visibleImportCheckboxes(source)) {
+      box.checked = e.target.checked;
+      toggleImportKey(ops.selected(), box.dataset[ops.keyAttr], box.checked);
+    }
+    ops.update();
+  });
 }
 
 // BM-099: 列幅はドラッグ/ダブルクリックで調整できる(ガントの.gantt-resizerと同じ操作感)。
@@ -1521,11 +1686,14 @@ function resolveImportColWidth(col) {
   return saved ? `${saved}px` : col.width;
 }
 
-function renderImportTable(cols, rowsHtml) {
+function renderImportTable(source, cols, rowsHtml) {
+  const view = importViews[source];
   const widths = cols.map((c) => resolveImportColWidth(c));
   const isResizable = (c) => c.key !== 'check';
   const head = cols.map((c) => {
-    if (!isResizable(c)) return `<span class="import-cell import-cell-${c.key}">${c.label}</span>`;
+    if (!isResizable(c)) return `<span class="import-cell import-cell-${c.key}"><input type="checkbox" class="import-select-all" title="表示中をすべて選択" aria-label="表示中をすべて選択"></span>`;
+    const sorted = view.sort && view.sort.key === c.key ? view.sort.dir : '';
+    const active = importListLogic.isActive(view.filters[c.key]) ? ' is-active' : '';
     const title = 'ドラッグで列幅を変更（ダブルクリックで内容に合わせる）';
     // BM-099追補2回目(ヒデさんフィードバック): 「左端の境界線を動かす」設計は、タイトルのような
     // 固定幅列を間に挟むと「見た目の境界線の位置」と「実際に動く境界線」がズレて逆転して見える
@@ -1535,7 +1703,7 @@ function renderImportTable(cols, rowsHtml) {
     // タイトルも固定幅のリサイズ対象列にしたため、全列が自分の右端リサイザーを持つだけで
     // check以外のすべての境界線が1本ずつ埋まる(「タイトルの左に境界が無い」問題も、
     // idの右端リサイザーがその場所を担うことで自動的に解消する)。
-    return `<span class="import-cell import-cell-${c.key}"><span class="import-head-label">${c.label}</span><i class="import-resizer" data-col-key="${c.key}" title="${title}"></i></span>`;
+    return `<span class="import-cell import-cell-${c.key}"><button type="button" class="import-head-label" data-sort-key="${c.key}" title="クリックで並べ替え（昇順→降順→元の順）"><span class="import-head-text">${c.label}</span>${importSortSvg(sorted)}</button><button type="button" class="import-filter-btn${active}" data-filter-key="${c.key}" title="絞り込み" aria-label="${c.label}で絞り込み">${IMPORT_FILTER_SVG}</button><i class="import-resizer" data-col-key="${c.key}" title="${title}"></i></span>`;
   }).join('');
   // 幅の再構築に必要な列定義(key, デフォルトwidth)をDOMに持たせる(再描画後もリサイズ処理から参照できるように)
   const colsMeta = JSON.stringify(cols.map((c) => ({ key: c.key, width: c.width }))).replace(/'/g, '&#39;');
@@ -1636,6 +1804,7 @@ function onGithubImportProjectChange() {
   const prefix = el.querySelector('#github-import-project').value;
   githubImportAllIssues = [];
   importStatusChoices.github.clear();
+  resetImportFilters('github');
   resetGithubImportSelectionUi();
   resetGithubImportFilterCounts();
   el.querySelector('#github-import-result-tools').hidden = true;
@@ -1704,13 +1873,14 @@ function renderGithubImportIssueList() {
   const importedCount = topLevelAllIssues.filter((i) => i.alreadyImported).length;
   el.querySelector('#github-import-filter-closed-label').textContent = `closedを隠す (${closedCount})`;
   el.querySelector('#github-import-filter-imported-label').textContent = `取込済みを隠す (${importedCount})`;
-  const topLevelIssues = topLevelAllIssues
+  const groups = topLevelAllIssues
     .filter((i) => !(hideClosed && i.state === 'closed'))
-    .filter((i) => !(hideImported && i.alreadyImported));
-  el.querySelector('#github-import-total-count').textContent = `${topLevelIssues.length} / 全${topLevelAllIssues.length}件`;
-  bodyEl.innerHTML = topLevelIssues.length > 0
-    ? renderImportTable(IMPORT_COLS_GITHUB, topLevelIssues.map((issue) => renderGithubImportIssueCard(issue, issueByNumber)).join(''))
-    : `<p class="github-import-placeholder">条件に一致するIssueがありません。</p>`;
+    .filter((i) => !(hideImported && i.alreadyImported))
+    .map((issue) => ({ issue, children: (issue.childIssueNumbers || []).map((n) => issueByNumber.get(n)).filter(Boolean) }));
+  const shown = importListLogic.applyView(groups, importViews.github, (i) => importRowValues('github', i));
+  el.querySelector('#github-import-total-count').textContent = `${shown.length} / 全${topLevelAllIssues.length}件`;
+  setImportTable('github', bodyEl, IMPORT_COLS_GITHUB, shown.map((g) => renderGithubImportIssueCard(g.issue, issueByNumber)), '条件に一致するIssueがありません。');
+  updateGithubImportSelection();
 }
 
 // BT-131: プロジェクト未選択/Issue0件のとき、フィルタ件数・全体件数の表示を空へ戻す
@@ -1736,10 +1906,8 @@ function updateGithubImportSelection() {
   const el = githubImportEl;
   const countEl = el.querySelector('#github-import-selected-count');
   const btnEl = el.querySelector('#github-import-execute-btn');
-  const checked = el.querySelectorAll('.github-issue-checkbox:checked');
-  githubImportSelectedNumbers = new Set(Array.from(checked).map(cb => cb.dataset.issueNumber));
   const count = githubImportSelectedNumbers.size;
-  countEl.textContent = `${count}件選択中`;
+  countEl.textContent = importSelectionLabel('github');
   btnEl.textContent = `選択した${count}件を取り込む`;
   btnEl.disabled = count === 0;
 }
@@ -1797,7 +1965,7 @@ function renderGithubIssueBadge(issueNumber, issueUrl) {
 function renderGithubImportIssueCard(issue, issueByNumber) {
   const checkboxHtml = issue.alreadyImported
     ? `<input type="checkbox" class="github-issue-checkbox" disabled title="取込済み">`
-    : `<input type="checkbox" class="github-issue-checkbox" data-issue-number="${issue.number}">`;
+    : `<input type="checkbox" class="github-issue-checkbox" data-issue-number="${issue.number}"${githubImportSelectedNumbers.has(String(issue.number)) ? ' checked' : ''}>`;
 
   const children = (issue.childIssueNumbers || [])
     .map((num) => issueByNumber && issueByNumber.get(num))
@@ -1806,7 +1974,9 @@ function renderGithubImportIssueCard(issue, issueByNumber) {
     ['check', checkboxHtml],
     ['id', renderImportIdLinkHtml(String(issue.number), issue.url)],
     ['title', renderImportTitleLinkHtml('github', String(issue.number), issue.url, renderImportTitleHtml(GITHUB_MARK_SVG, issue.title, children.length > 0 ? renderImportChildBadge(children) : ''))],
+    ['labels', renderImportLabelsHtml(issue.labels)],
     ['state', renderImportStateHtml(issue.state, issue.state)],
+    ['updated', importListLogic.toLocalDate(issue.updatedAt)],
     ...importLinkCells('github', String(issue.number), issue, issue.body),
   ]);
   return parentRow + children.map(renderGithubImportChildCard).join('');
@@ -1817,7 +1987,9 @@ function renderGithubImportChildCard(issue) {
     ['check', ''], // 子は単独で選択できない(親を取り込むと一括で追従する)
     ['id', renderImportIdLinkHtml(String(issue.number), issue.url)],
     ['title', renderImportTitleLinkHtml('github', String(issue.number), issue.url, renderImportTitleHtml(GITHUB_MARK_SVG, issue.title))],
+    ['labels', renderImportLabelsHtml(issue.labels)],
     ['state', renderImportStateHtml(issue.state, issue.state)],
+    ['updated', importListLogic.toLocalDate(issue.updatedAt)],
     ...importLinkCells('github', String(issue.number), issue, issue.body),
   ]);
 }
@@ -1917,6 +2089,7 @@ function saveRedmineLastTracker(prefix, trackerId) {
 // 初期選択でモーダルを開いただけ(GitHubタブ表示中)では通信せず、タブを切り替えた時に取得する(BT-415)
 function onRedmineImportProjectChange() {
   const els = redmineImportEls();
+  resetImportFilters('redmine');
   resetRedmineImportState();
   redmineTrackersLoadedPrefix = '';
   els.tracker.innerHTML = `<option value="">トラッカーを選択...</option>`;
@@ -2016,15 +2189,16 @@ function renderRedmineImportIssueList() {
     if (i.parentKey && issueByKey.has(i.parentKey)) allChildKeys.add(i.key);
   }
   const topLevelIssues = redmineImportAllIssues.filter((i) => !allChildKeys.has(i.key));
+  const groups = topLevelIssues.map((issue) => ({ issue, children: (issue.childKeys || []).map((k) => issueByKey.get(k)).filter(Boolean) }));
+  const shown = importListLogic.applyView(groups, importViews.redmine, (i) => importRowValues('redmine', i));
   els.totalCount.textContent = redmineImportNextOffset !== null
-    ? `読み込み済み ${redmineImportAllIssues.length} / 全${redmineImportTotal}件`
-    : `${redmineImportAllIssues.length} / 全${redmineImportTotal}件`;
+    ? `読み込み済み ${redmineImportAllIssues.length} / 全${redmineImportTotal}件（並べ替え・絞り込みは読み込み済みが対象）`
+    : `${shown.reduce((n, g) => n + 1 + g.children.length, 0)} / 全${redmineImportTotal}件`; // 件数は子も1件と数える
   const loadMoreHtml = redmineImportNextOffset !== null
     ? `<button id="redmine-import-load-more-btn" class="redmine-import-load-more">さらに読み込む（残り${redmineImportTotal - redmineImportAllIssues.length}件）</button>`
     : '';
-  els.body.innerHTML = (topLevelIssues.length > 0
-    ? renderImportTable(IMPORT_COLS_REDMINE, topLevelIssues.map((issue) => renderRedmineImportIssueCard(issue, issueByKey, allChildKeys)).join(''))
-    : `<p class="github-import-placeholder">条件に一致するチケットがありません。</p>`) + loadMoreHtml;
+  setImportTable('redmine', els.body, IMPORT_COLS_REDMINE, shown.map((g) => renderRedmineImportIssueCard(g.issue, issueByKey, allChildKeys)), '条件に一致するチケットがありません。', loadMoreHtml);
+  updateRedmineImportSelection();
 }
 
 function resetRedmineImportSelectionUi() {
@@ -2037,10 +2211,8 @@ function resetRedmineImportSelectionUi() {
 
 function updateRedmineImportSelection() {
   const els = redmineImportEls();
-  const checked = els.body.querySelectorAll('.redmine-issue-checkbox:checked');
-  redmineImportSelectedKeys = new Set(Array.from(checked).map(cb => cb.dataset.issueKey));
   const count = redmineImportSelectedKeys.size;
-  els.selectedCount.textContent = `${count}件選択中`;
+  els.selectedCount.textContent = importSelectionLabel('redmine');
   els.executeBtn.textContent = `選択した${count}件を取り込む`;
   els.executeBtn.disabled = count === 0;
 }
@@ -2120,6 +2292,7 @@ function resetGitlabImportState() {
 // ワークスペース未選択=押せない、をdisabledで表現する)
 function onGitlabImportProjectChange() {
   const els = gitlabImportEls();
+  resetImportFilters('gitlab');
   resetGitlabImportState();
   els.listBtn.disabled = !els.project.value;
   els.totalCount.textContent = '';
@@ -2173,26 +2346,31 @@ function renderGitlabImportIssueList() {
   }
   // GitLabはx-totalが取れない場合totalがnullになる(its-import-api.js参照)。その場合は件数不明として表示する
   const totalLabel = gitlabImportTotal === null ? '件数不明' : `全${gitlabImportTotal}件`;
+  const groups = gitlabImportAllIssues.map((issue) => ({ issue, children: [] }));
+  const shown = importListLogic.applyView(groups, importViews.gitlab, (i) => importRowValues('gitlab', i));
   els.totalCount.textContent = gitlabImportNextOffset !== null
-    ? `読み込み済み ${gitlabImportAllIssues.length} / ${totalLabel}`
-    : `${gitlabImportAllIssues.length} / ${totalLabel}`;
+    ? `読み込み済み ${gitlabImportAllIssues.length} / ${totalLabel}（並べ替え・絞り込みは読み込み済みが対象）`
+    : `${shown.length} / ${totalLabel}`;
   const loadMoreHtml = gitlabImportNextOffset !== null
     ? `<button id="gitlab-import-load-more-btn" class="redmine-import-load-more">さらに読み込む</button>`
     : '';
-  els.body.innerHTML = renderImportTable(IMPORT_COLS_GITLAB, gitlabImportAllIssues.map((issue) => renderGitlabImportRow(issue)).join('')) + loadMoreHtml;
+  setImportTable('gitlab', els.body, IMPORT_COLS_GITLAB, shown.map((g) => renderGitlabImportRow(g.issue)), '条件に一致するissueがありません。', loadMoreHtml);
+  updateGitlabImportSelection();
 }
 
 function renderGitlabImportRow(issue) {
   const checkboxHtml = issue.alreadyImported
     ? `<input type="checkbox" class="gitlab-issue-checkbox" disabled title="取込済み">`
-    : `<input type="checkbox" class="gitlab-issue-checkbox" data-issue-key="${escapeHtml(issue.key)}">`;
+    : `<input type="checkbox" class="gitlab-issue-checkbox" data-issue-key="${escapeHtml(issue.key)}"${gitlabImportSelectedKeys.has(issue.key) ? ' checked' : ''}>`;
   const stateHtml = renderImportStateHtml(issue.state, issue.statusName);
   return renderImportRow({ done: isImportDone(issue) }, [
     ['check', checkboxHtml],
     ['id', renderImportIdLinkHtml(issue.key, issue.url)],
     ['title', renderImportTitleLinkHtml('gitlab', issue.key, issue.url, renderImportTitleHtml(GITLAB_MARK_SVG, issue.title, ''))],
+    ['labels', renderImportLabelsHtml(issue.labels)],
     ['state', stateHtml],
     ['due', issue.dueDate ? escapeHtml(issue.dueDate) : ''],
+    ['updated', importListLogic.toLocalDate(issue.updatedAt)],
     ...importLinkCells('gitlab', issue.key, issue, issue.description),
   ]);
 }
@@ -2207,10 +2385,8 @@ function resetGitlabImportSelectionUi() {
 
 function updateGitlabImportSelection() {
   const els = gitlabImportEls();
-  const checked = els.body.querySelectorAll('.gitlab-issue-checkbox:checked');
-  gitlabImportSelectedKeys = new Set(Array.from(checked).map(cb => cb.dataset.issueKey));
   const count = gitlabImportSelectedKeys.size;
-  els.selectedCount.textContent = `${count}件選択中`;
+  els.selectedCount.textContent = importSelectionLabel('gitlab');
   els.executeBtn.textContent = `選択した${count}件を取り込む`;
   els.executeBtn.disabled = count === 0;
 }
@@ -2268,7 +2444,7 @@ function renderRedmineImportIssueCard(issue, issueByKey, allChildKeys) {
 function renderRedmineImportRow(issue, { epic = false, child = false, parentKey, badgeHtml = '' }) {
   const checkboxHtml = issue.alreadyImported
     ? `<input type="checkbox" class="redmine-issue-checkbox" disabled title="取込済み">`
-    : `<input type="checkbox" class="redmine-issue-checkbox" data-issue-key="${escapeHtml(issue.key)}" data-parent-key="${escapeHtml(parentKey)}">`;
+    : `<input type="checkbox" class="redmine-issue-checkbox" data-issue-key="${escapeHtml(issue.key)}" data-parent-key="${escapeHtml(parentKey)}"${redmineImportSelectedKeys.has(issue.key) ? ' checked' : ''}>`;
   const stateHtml = renderImportStateHtml(issue.state, issue.statusName);
   const idHtml = renderImportIdLinkHtml(issue.key, issue.url);
   const titleHtml = renderImportTitleLinkHtml('redmine', issue.key, issue.url, renderImportTitleHtml(REDMINE_MARK_SVG, issue.title, badgeHtml));
@@ -2280,6 +2456,7 @@ function renderRedmineImportRow(issue, { epic = false, child = false, parentKey,
     ['version', issue.version ? escapeHtml(issue.version) : ''],
     ['state', stateHtml],
     ['due', issue.dueDate ? escapeHtml(issue.dueDate) : ''],
+    ['updated', importListLogic.toLocalDate(issue.updatedAt)],
     ...importLinkCells('redmine', issue.key, issue, issue.description),
   ]);
 }

@@ -95,6 +95,7 @@ async function fetchIssuesPage(host, token, projectRef, { statusFilter, page = 1
     page: String(page),
     order_by: 'created_at',
     sort: 'desc',
+    with_labels_details: 'true', // BT-543: ラベルの色も受け取る
   });
   const { data, headers } = await callRest(host, token, `/api/v4/projects/${encodedPath}/issues?${qs.toString()}`);
   const totalHeader = headers['x-total'];

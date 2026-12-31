@@ -76,6 +76,7 @@ function toRedminePreviewItem(issue, { host, closedStatusIds, importedMap, child
     assignee: issue.assigned_to ? issue.assigned_to.name : null,
     version: issue.fixed_version ? issue.fixed_version.name : null,
     description: issue.description || '',
+    updatedAt: issue.updated_on || null, // BT-543
     alreadyImported: importedMap.has(String(issue.id)),
     importedTaskId: (importedMap.get(String(issue.id)) || [])[0] || null,
     importedTaskIds: importedMap.get(String(issue.id)) || [],
@@ -101,6 +102,8 @@ function toGitlabPreviewItem(issue, { importedMap }) {
     assignee: null,
     version: null,
     description: issue.description || '',
+    labels: importStatus.listLabels(issue), // BT-543
+    updatedAt: issue.updated_at || null,
     alreadyImported: importedMap.has(String(issue.iid)),
     importedTaskId: (importedMap.get(String(issue.iid)) || [])[0] || null,
     importedTaskIds: importedMap.get(String(issue.iid)) || [],

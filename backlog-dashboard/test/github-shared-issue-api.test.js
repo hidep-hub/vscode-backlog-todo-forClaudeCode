@@ -222,6 +222,8 @@ test('GitHub issue shared by several tasks: link asks first, and the issue close
     const fetched = await post(baseUrl, '/api/github-fetch-issues', { prefix: 'TS', issueNumbers: ['101'], statuses: { 101: 'ready', 102: 'done' } });
     assert.equal(fetched.body.added, 2, JSON.stringify(fetched.body));
     const preview = (await get(baseUrl, '/api/github-preview-issues?prefix=TS')).body.issues;
+    // BT-543: 連携の目印(backlog-todo)は一覧のラベルに含めない
+    assert.deepEqual(preview.find((i) => i.number === 101).labels, []);
     assert.deepEqual(preview.map((i) => i.number), [101, 102]); // 2ページ目まで取得し、重複は除く
     const [epicLink] = preview.find((i) => i.number === 101).importedTasks;
     const [childLink] = preview.find((i) => i.number === 102).importedTasks;

@@ -327,6 +327,9 @@ test('its-preview/its-import work end to end against a mocked GitLab (no hierarc
     assert.equal(issue12.alreadyImported, false);
     // BT-542: ラベルが無く、紐づくタスクも無いissueは「別の環境で取込済み」ではない
     assert.equal(issue12.importedElsewhere, false);
+    // BT-543: ラベルと更新日
+    assert.deepEqual(issue12.labels, []);
+    assert.equal(issue12.updatedAt, null);
     // BM-099: 担当者・バージョン表示はRedmineタブのみの対象。GitLabは常にnull
     assert.equal(issue12.assignee, null);
     assert.equal(issue12.version, null);
