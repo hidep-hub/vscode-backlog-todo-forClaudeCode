@@ -6641,6 +6641,10 @@ function getDescriptionMarked() {
       // BT-514: 添付した画像(サーバー配信の/api/task-image/…)と、登録フォームの仮画像(blob:)だけ画像として描画する。
       // 外部URLの画像は従来どおり文字にする。表示は大きさをCSSで抑え、クリックで拡大する(attachments.js)
       image(token) {
+        // BT-560: AIの追記ヘッダのアバターは小さなアイコンにする(拡大の対象外)
+        if (typeof attachmentLogic !== 'undefined' && attachmentLogic.isAvatarImageUrl(token.href)) {
+          return `<img class="desc-avatar" src="${escapeHtml(token.href)}" alt="" loading="lazy">`;
+        }
         if (typeof attachmentLogic !== 'undefined' && attachmentLogic.isRenderableImageUrl(token.href)) {
           return `<img class="desc-image" src="${escapeHtml(token.href)}" alt="${escapeHtml(token.text || '')}" loading="lazy">`;
         }

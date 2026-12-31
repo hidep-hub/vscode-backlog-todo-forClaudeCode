@@ -13,6 +13,7 @@ const { buildActivity } = require('./db/activity');
 const { buildWorkspaceOverview } = require('./db/overview');
 const { buildWorkspaceActivity } = require('./db/workspace-activity');
 const tasksRepo = require('./db/tasks-repo');
+const { shortenAiHeaders } = require('./db/ai-header');
 const categoriesRepo = require('./db/categories-repo');
 const { createBackupManager } = require('./db/backup');
 const { buildTaskCsv } = require('./db/csv-export');
@@ -644,7 +645,7 @@ function syncCompletionToGithub(prefix, task, commitHashes, plan = { shared: fal
 
   // 共有時は、どのタスクの完了コメントか分かるようにタスクIDを入れる
   const headline = plan.shared ? `タスク ${task.display_id} が完了しました。` : 'タスクが完了しました。';
-  const bodyLines = [headline, '', task.description || '(説明なし)'];
+  const bodyLines = [headline, '', shortenAiHeaders(task.description) || '(説明なし)'];
   if (commitHashes.length > 0) {
     bodyLines.push('', `コミット: ${commitHashes.join(', ')}`);
   }
@@ -1710,7 +1711,7 @@ function serveStatic(req, res) {
 
       githubClient.issues.create(creds.repoUrl, creds.token, {
         title: buildBacklogLinkedTitle(taskId, task.title),
-        body: appendBacklogFooter(task.description, taskId),
+        body: appendBacklogFooter(shortenAiHeaders(task.description), taskId),
         labels: [BACKLOG_LINK_LABEL],
       })
         .then(async (issue) => {
@@ -1724,7 +1725,7 @@ function serveStatic(req, res) {
               try {
                 const subIssue = await githubClient.issues.create(creds.repoUrl, creds.token, {
                   title: buildBacklogLinkedTitle(child.display_id, child.title),
-                  body: appendBacklogFooter(child.description, child.display_id),
+                  body: appendBacklogFooter(shortenAiHeaders(child.description), child.display_id),
                   labels: [BACKLOG_LINK_LABEL],
                 });
                 await githubClient.issues.addSubIssue(creds.repoUrl, creds.token, issue.number, subIssue.id);
@@ -2314,23 +2315,26 @@ function serveStatic(req, res) {
     return;
   }
 
-  // API: POST /api/append-task-description {taskId, text, timestamp?, actor?} (BT-487, API 2.33.0)
+  // API: POST /api/append-task-description {taskId, text, timestamp?, actor?, session?, location?} (BT-487, BT-560)
   // 説明欄の末尾へ原子的に追記する。update-taskのdescription(全文置換)と違い、GET→連結→POSTが不要で
   // 並行する更新とも競合しない。履歴には残さず、updated_at/updated_byだけ更新する。
   if (req.url === '/api/append-task-description' && req.method === 'POST') {
     readRequestBody(req).then(body => {
-      const { taskId, text, timestamp, actor } = body || {};
+      const { taskId, text, timestamp, actor, session, location } = body || {};
       const send = (status, payload) => {
         res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(payload));
       };
       if (!taskId) { send(400, { error: 'invalid_request', message: 'taskId is required' }); return; }
       try {
-        const result = tasksRepo.appendDescription(getDb(BACKLOG_DIR), taskId, text, { timestamp, actor });
+        const result = tasksRepo.appendDescription(getDb(BACKLOG_DIR), taskId, text, {
+          timestamp, actor, session, location,
+          defaultLocation: file => (config.projects || []).find(p => p.file === file)?.workspace,
+        });
         send(200, { ok: true, ...result });
         broadcastUpdate();
       } catch (e) {
-        const status = e.code === 'not_found' ? 404 : (e.code === 'invalid_text' || e.code === 'invalid_timestamp') ? 400 : 500;
+        const status = e.code === 'not_found' ? 404 : ['invalid_text', 'invalid_timestamp', 'invalid_header'].includes(e.code) ? 400 : 500;
         send(status, { error: e.code || 'internal_error', message: e.message });
       }
     }).catch(() => {

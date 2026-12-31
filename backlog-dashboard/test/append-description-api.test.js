@@ -60,19 +60,21 @@ test('appends to the task description atomically with an optional JST timestamp 
       if (attempt === 59) throw new Error('test server did not start');
     }
 
-    assert.equal((await request(baseUrl, '/api/create-workspace', { file: 'extra', prefix: 'EX', name: 'Extra' })).body.ok, true);
+    assert.equal((await request(baseUrl, '/api/create-workspace', { file: 'extra', prefix: 'EX', name: 'Extra', workspace: fixtureRoot })).body.ok, true);
     const task = await request(baseUrl, '/api/add-task', { title: 'append target', project: 'extra', status: 'todo' });
     const taskId = task.body.id;
     assert.match(taskId, /^EX-\d+$/, JSON.stringify(task.body));
     const before = await detailOf(taskId);
 
-    // 説明欄が空: 区切り行(JST)+本文だけが入る。先頭に空行は付かない
-    const first = await request(baseUrl, '/api/append-task-description', { taskId, text: '方針に合意した。\n- 項目1', actor: 'claude-code' });
+    // 説明欄が空: AIのヘッダ(BT-560。場所は省略時ワークスペースの登録パス)+本文が入る。先頭に空行は付かない
+    const first = await request(baseUrl, '/api/append-task-description', { taskId, text: '方針に合意した。\n- 項目1', actor: 'claude-code', session: { id: 'sess-1' } });
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.equal(first.body.ok, true);
     assert.equal(first.body.taskId, taskId);
     let detail = await detailOf(taskId);
-    assert.match(detail.description, new RegExp(`^${STAMP}\\n方針に合意した。\\n- 項目1$`));
+    assert.ok(detail.description.startsWith('---\n> ![Claude Code](/api/avatar/claude-code) Claude Code\n> セッション: `sess-1`\n> 日付: '), detail.description);
+    assert.match(detail.description, /\n> 場所: `[^`\n]+`\n\n方針に合意した。\n- 項目1$/);
+    assert.equal((await request(baseUrl, '/api/append-task-description', { taskId, text: 'x', actor: 'codex', session: 'bad' })).body.error, 'invalid_header');
     assert.equal(first.body.descriptionLength, detail.description.length);
     assert.equal(detail.updatedBy, 'claude-code');
 

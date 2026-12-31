@@ -3,7 +3,7 @@
 // アバター画像の差し替え(BT-548)のHTTP API。DBは使わず、<backlogDir>/avatars/<agent>.png の有無だけで持つ。
 // 画像は画面側で256x256のPNGに整えてから送る(丸抜きはせず、表示側のCSSで丸くする)。
 //   GET  /api/avatars                     差し替え済みの一覧 {avatars: {agent: url}}
-//   GET  /api/avatar/<agent>?v=...        画像の配信
+//   GET  /api/avatar/<agent>?v=...        画像の配信(差し替えが無ければ初期画像。BT-560)
 //   POST /api/upload-avatar?agent=<agent> PNGのバイナリを本文にそのまま送る(1MBまで)
 //   POST /api/delete-avatar {agent}       初期画像に戻す
 
@@ -12,6 +12,14 @@ const path = require('node:path');
 const { sniffImage } = require('./db/attachments-repo');
 
 const AGENTS = ['claude-code', 'codex', 'kiro', 'kiro-crew', 'user'];
+// 初期画像(public/avatar-logic.jsのicon)。説明欄は差し替えの有無を知らずに同じURLを参照する(BT-560)
+const DEFAULT_ICONS = {
+  'claude-code': 'claude-icon.png',
+  codex: 'codex-icon.svg',
+  kiro: 'kiro-run-icon.png',
+  'kiro-crew': 'kiro-crew-icon.png',
+  user: 'icons/person.svg',
+};
 const MAX_BYTES = 1024 * 1024;
 const MAX_DRAIN_BYTES = 32 * 1024 * 1024;
 
@@ -74,23 +82,33 @@ function createAvatarsApi({ avatarsDir, readRequestBody, onChange }) {
     }).catch(() => sendJson(res, 400, { error: 'invalid_request', message: 'failed to read request body' }));
   }
 
+  function sendImage(res, data, type, cacheControl) {
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Length': data.length,
+      'Cache-Control': cacheControl,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(data);
+  }
+
+  function notFound(res) {
+    res.writeHead(404);
+    res.end('Not Found');
+  }
+
   function handleImage(req, res) {
-    const m = /^\/api\/avatar\/([a-z-]+)(?:\?.*)?$/.exec(req.url);
-    const agent = m && AGENTS.includes(m[1]) ? m[1] : null;
-    fs.readFile(agent ? filePath(agent) : '', (err, data) => {
-      if (err) {
-        res.writeHead(404);
-        res.end('Not Found');
-        return;
-      }
-      // URLに更新時刻(v)が付くため長めにキャッシュしてよい
-      res.writeHead(200, {
-        'Content-Type': 'image/png',
-        'Content-Length': data.length,
-        'Cache-Control': 'private, max-age=31536000, immutable',
-        'X-Content-Type-Options': 'nosniff',
+    const m = /^\/api\/avatar\/([a-z-]+)(\?v=\d+)?$/.exec(req.url);
+    if (!m || !AGENTS.includes(m[1])) return notFound(res);
+    const [, agent, version] = m;
+    fs.readFile(filePath(agent), (err, data) => {
+      // URLに更新時刻(v)が付く時だけ長めにキャッシュしてよい(無いURLは差し替えを反映するため毎回確認)
+      if (!err) return sendImage(res, data, 'image/png', version ? 'private, max-age=31536000, immutable' : 'no-cache');
+      const icon = DEFAULT_ICONS[agent];
+      fs.readFile(path.join(__dirname, 'public', icon), (defaultErr, fallback) => {
+        if (defaultErr) return notFound(res);
+        sendImage(res, fallback, icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png', 'no-cache');
       });
-      res.end(data);
     });
   }
 
@@ -126,4 +144,4 @@ function createAvatarsApi({ avatarsDir, readRequestBody, onChange }) {
   return { handle, list };
 }
 
-module.exports = { createAvatarsApi, AGENTS, MAX_BYTES };
+module.exports = { createAvatarsApi, AGENTS, DEFAULT_ICONS, MAX_BYTES };

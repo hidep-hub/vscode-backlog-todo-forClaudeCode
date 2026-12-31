@@ -16,6 +16,13 @@
   // 外部URLの画像は従来どおり描画しない(BT-462。外部サーバーへ勝手にアクセスさせないため)。
   const ATTACHMENT_URL_RE = /^\/api\/task-image\/\d+\/[0-9a-f-]{36}\.(?:png|jpg|gif|webp)$/i;
 
+  // AIの追記ヘッダ(BT-560)のアバター。同じサーバーが配信する固定のURLだけ
+  const AVATAR_URL_RE = /^\/api\/avatar\/(?:claude-code|codex|kiro|kiro-crew|user)$/;
+
+  function isAvatarImageUrl(url) {
+    return typeof url === 'string' && AVATAR_URL_RE.test(url);
+  }
+
   function escapeText(value) {
     return String(value == null ? '' : value)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -197,7 +204,7 @@
 
   return {
     MAX_BYTES, ALLOWED_TYPES,
-    isAttachmentImageUrl, isPendingImageUrl, isRenderableImageUrl,
+    isAttachmentImageUrl, isPendingImageUrl, isRenderableImageUrl, isAvatarImageUrl,
     formatSize, nameForFile, pickImageFiles, hasImageFiles,
     markdownFor, insertAtCursor, replaceImageUrls, replaceFailedImages,
     removeImageReference, pendingToAttachments,

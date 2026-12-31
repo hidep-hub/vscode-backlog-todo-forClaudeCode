@@ -10964,6 +10964,22 @@ body.is-home #board-lane-mode-btn {
 }
 .desc-image-missing { color: var(--text-muted); font-style: italic; }
 
+/* BT-560: AIの追記ヘッダのアバター */
+img.desc-avatar {
+  display: inline-block;
+  width: 1.5em;
+  height: 1.5em;
+  margin-right: 2px;
+  border-radius: 50%;
+  object-fit: cover;
+  vertical-align: middle;
+}
+/* 初期アイコンは白が多いため、コメント欄のアバターと同じ色を敷く */
+img.desc-avatar[src$="/claude-code"] { background: #f97316; }
+img.desc-avatar[src$="/codex"] { background: #0ea5e9; }
+img.desc-avatar[src$="/kiro"] { background: #7c3aed; box-sizing: border-box; padding: 0.2em; object-fit: contain; }
+img.desc-avatar[src$="/kiro-crew"] { background: #6d28d9; }
+
 /* 説明欄(textarea)への画像のドロップ中・アップロード中 */
 textarea.image-drop-over {
   outline: 2px dashed var(--accent);
