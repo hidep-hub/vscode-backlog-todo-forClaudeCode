@@ -1,20 +1,21 @@
 (function (root, factory) {
-  const api = factory();
+  const avatars = typeof module !== 'undefined' && module.exports ? require('./avatar-logic') : root.avatarLogic;
+  const api = factory(avatars);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.commentLogic = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (avatarLogic) {
   'use strict';
   // タスクコメント(BM-136)の純粋ロジック。DOM操作・通信はcomments.js側に置き、ここはnode --testで
   // 単体テストできるよう関数だけにする(tag-logic.jsと同じ構成)。
 
   const MAX_LENGTH = 1000; // サーバー(db/comments-repo.js MAX_BODY_LENGTH)と揃える。最終判定はサーバー
   const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
-  const COMMENT_AGENT_META = {
-    codex: { label: 'Codex', icon: 'codex-icon.svg', avatarClass: 'comment-avatar-codex' },
-    'claude-code': { label: 'Claude Code', icon: 'claude-icon.png', avatarClass: 'comment-avatar-claude' },
-    kiro: { label: 'Kiro', icon: 'kiro-run-icon.png', avatarClass: 'comment-avatar-kiro' },
-    'kiro-crew': { label: 'Kiro Crew', icon: 'kiro-crew-icon.png', avatarClass: 'comment-avatar-kiro-crew' },
-    user: { label: 'ユーザー', icon: null },
+  // BT-548: 名前と画像はavatar-logic.js。ここは吹き出し側の背景色クラスだけを持つ
+  const AVATAR_CLASSES = {
+    codex: 'comment-avatar-codex',
+    'claude-code': 'comment-avatar-claude',
+    kiro: 'comment-avatar-kiro',
+    'kiro-crew': 'comment-avatar-kiro-crew',
   };
 
   function escapeText(value) {
@@ -62,7 +63,16 @@
 
   /** コメント投稿者の表示情報。登録済みAI以外はユーザーアイコンで安全に表示する。 */
   function commentAgentMeta(actor) {
-    return COMMENT_AGENT_META[actor] || { label: actor || 'ユーザー', icon: null };
+    const meta = avatarLogic.agentMeta(actor || 'user');
+    const isUser = !actor || actor === 'user';
+    const isAi = Object.prototype.hasOwnProperty.call(AVATAR_CLASSES, actor);
+    return {
+      label: isUser ? 'ユーザー' : meta.label,
+      // 初期状態のユーザー・未登録アクターは、画像ではなく人型アイコン
+      icon: isAi || meta.custom ? meta.icon : null,
+      avatarClass: meta.custom ? 'comment-avatar-custom' : (AVATAR_CLASSES[actor] || ''),
+      custom: meta.custom,
+    };
   }
 
   function buildCommentAuthorHtml(actor) {
@@ -70,7 +80,7 @@
     const avatar = meta.icon
       ? `<img class="comment-avatar-image" src="${escapeText(meta.icon)}" alt="" aria-hidden="true">`
       : '<span class="material-icon icon-person" aria-hidden="true"></span>';
-    return `<span class="comment-avatar${meta.icon ? ' comment-avatar-ai' : ''}${meta.avatarClass ? ` ${meta.avatarClass}` : ''}" title="${escapeText(meta.label)}">${avatar}</span>`;
+    return `<span class="comment-avatar${meta.icon && !meta.custom ? ' comment-avatar-ai' : ''}${meta.avatarClass ? ` ${meta.avatarClass}` : ''}" title="${escapeText(meta.label)}">${avatar}</span>`;
   }
 
   /**
