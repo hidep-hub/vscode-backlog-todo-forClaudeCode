@@ -6372,6 +6372,35 @@ async function resolveFullItemForDetail(lightItem) {
   return { item: full, parentEpic };
 }
 
+// BT-559: 詳細画面のリロードボタン。ボードの自動再描画は取得済みの説明文を使い回すため、
+// AIなどが追記した内容は、押して取り直すと反映される。編集フォームにはヘッダーごと出ない。
+function buildDetailReloadBtnHtml(item) {
+  if (!item.id || item.id === '-') return '';
+  return '<button type="button" class="detail-reload-btn" id="modal-reload-btn" title="最新の内容を読み込み直す" aria-label="最新の内容を読み込み直す"><span class="material-icon icon-refresh"></span></button>';
+}
+
+function bindDetailReloadBtn(body, item, rerender) {
+  const button = body.querySelector('#modal-reload-btn');
+  if (!button) return;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const full = await fetchTaskDetail(item.id);
+      // 取得を待つ間に、閉じた・別タスクに切り替えた・編集を始めた場合はボタンが画面から消えている
+      if (!full || !button.isConnected) return;
+      commentCache.delete(item.id);
+      attachmentCache.delete(item.id);
+      lastRenderedFullItemById.set(item.id, full);
+      // 詳細APIは parentTitle などを持たないので今のitemに重ねる。成果物は0件だとキーが無いため先に落とす
+      rerender({ ...item, artifacts: undefined, ...full });
+    } catch (e) {
+      console.error('[detail] Failed to reload task detail:', e);
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 async function fetchTaskDetail(id) {
   const res = await fetch(`/api/task/${encodeURIComponent(id)}`);
   if (!res.ok) return null;
@@ -8738,6 +8767,7 @@ function openChildModal(item, parentEpic = null) {
       ${detailSpinner}<span class="detail-id">${escapeHtml(item.id || '-')}</span>${stopRunningBtnHtml}
       ${statusBadge}
       ${project}${githubBadge}${redmineBadge}${gitlabBadge}
+      ${buildDetailReloadBtnHtml(item)}
     </div>
     <h3 class="detail-title"><span class="detail-title-text">${CHILD_TITLE_CHIP_HTML}${escapeHtml(item.title)}</span>${buildTitleActionsHtml(item, titlePinBtnHtml)}</h3>
     ${actionGroups(
@@ -8778,6 +8808,8 @@ function openChildModal(item, parentEpic = null) {
       openCardDetail(epic);
     });
   }
+
+  bindDetailReloadBtn(body, item, (full) => openChildModal(full, parentEpic)); // BT-559
 
   // 停止ボタンのイベント（BM-028）
   const stopRunningBtnEl = body.querySelector('#modal-stop-running-btn');
@@ -9989,6 +10021,7 @@ function renderModalContent(item) {
       ${statusBadge}
       ${badgeHtml}
       ${project}${githubBadge}${redmineBadge}${gitlabBadge}
+      ${buildDetailReloadBtnHtml(item)}
     </div>
     <h3 class="detail-title"><span class="detail-title-text">${isEpic ? '<span class="epic-title-chip" title="親タスク（子タスクを束ねるEpic）"><span class="material-icon icon-stacks"></span></span>' : SINGLE_TITLE_CHIP_HTML}${escapeHtml(item.title)}</span>${buildTitleActionsHtml(item, titlePinBtnHtml)}</h3>
     ${actionGroups(
@@ -10120,6 +10153,7 @@ function renderModalContent(item) {
   // プロジェクト移管ボタンのイベント（BT-063）
   setupMoveActionButton(body, item, false);
 
+  bindDetailReloadBtn(body, item, renderModalContent); // BT-559
   if (isEpic) buildMiniBoard(item);
 }
 
@@ -10532,7 +10566,10 @@ function attachListChildren(card, epic, colMatch) {
     listEpicLogic.toggleCollapsed(localStorage, collapsedListEpics, epic.id);
     renderBoard(lastBoardData);
   });
-  card.prepend(toggle);
+  // BT-546: 開閉ボタンはEPICアイコンの左隣に置く(タイトルを表示しない設定では従来どおり先頭)
+  const epicChip = card.querySelector('.epic-title-chip');
+  if (epicChip) epicChip.before(toggle);
+  else card.prepend(toggle);
   if (!collapsed) {
     card.appendChild(buildListChildrenEl(epic, open, colMatch));
   } else if (open.some((child) => child.running) && !epic.running) {
@@ -10729,7 +10766,12 @@ function buildTaskQuickTipActionsHtml(item, kind) {
   const id = escapeHtml(item.id);
   const btn = (act, title, inner, { danger = false, menu = false } = {}) =>
     `<button type="button" class="task-quick-tip-action-btn${danger ? ' danger' : ''}" data-act="${act}" data-task-id="${id}" title="${title}" aria-label="${title}"${menu ? ' aria-haspopup="menu"' : ''}>${inner}</button>`;
+  // BT-547: 今日やる(ピン)。EPICはカードと同じく子への一括適用。完了には出さない
+  const pinned = isQuickTipPinned(item);
+  const pinTitle = kind === 'epic' ? '今日やる（一括）' : '今日やる';
+  const pinBtn = `<button type="button" class="task-quick-tip-action-btn${pinned ? ' pin-active' : ''}" data-act="pin" data-task-id="${id}" title="${pinTitle}" aria-label="${pinTitle}" aria-pressed="${pinned}"><span class="material-icon icon-keep"></span></button>`;
   const buttons = [
+    item.statusCode === 'done' ? '' : pinBtn,
     item.statusCode === 'done' ? '' : btn('due', '期日を設定', '<span class="material-icon icon-calendar-month"></span>'),
     btn('tag', 'タグを付け外し', '<span class="material-icon icon-tag"></span>'),
     btn('category', 'カテゴリを設定', '<span class="material-icon icon-stacks"></span>'),
@@ -10756,6 +10798,7 @@ function wireTaskQuickTipActions(tip) {
 
 function runTaskQuickTipAction(btn) {
   switch (btn.dataset.act) {
+    case 'pin': toggleTodayFlag(btn.dataset.taskId, !btn.classList.contains('pin-active')); break;
     case 'due': {
       const item = resolveCardTipItem(btn);
       if (item) openDueDatePicker(btn, item.dueDate, (date) => planUpdateDueDate(item.id, date));
@@ -10833,8 +10876,16 @@ function renderTaskQuickTipView(tip, item) {
 
 // BM-159: TIPの表示内容が変わったかを調べるための署名（表示している項目だけ）。
 // WebSocketのボード更新は何かあるたびに届くため、無関係な更新でTIPを作り直さないために使う。
+// BT-547: EPICは子の集約(boardのitemはtodayCount、詳細取得のitemはchildrenのtodayFlag)で判定する
+function isQuickTipPinned(item) {
+  if (getQuickTipTaskKind(item) !== 'epic') return !!item.todayFlag;
+  if (typeof item.todayCount === 'number') return item.todayCount > 0;
+  return (item.children || []).some((c) => c.todayFlag);
+}
+
 function quickTipSignature(item) {
   return JSON.stringify([
+    isQuickTipPinned(item),
     item.title, item.description, item.category, item.assignee, item.startDate, item.dueDate,
     item.statusCode, item.childrenTotal || 0, item.artifacts || [], // 完全版は空配列、boardの軽量版はundefinedになるため揃える
     (item.children || []).map(c => [c.id, c.title, c.statusCode]),

@@ -32,12 +32,14 @@
 .material-icon.icon-view-timeline { -webkit-mask-image: url('icons/view_timeline.svg'); mask-image: url('icons/view_timeline.svg'); }
 .material-icon.icon-summarize     { -webkit-mask-image: url('icons/summarize.svg'); mask-image: url('icons/summarize.svg'); }
 /* BT-539: ON状態のピンは塗りつぶしのアイコンにする */
+.task-quick-tip-action-btn.pin-active .material-icon.icon-keep,
 .today-pin-btn.pin-active .material-icon.icon-keep,
 .detail-title-pin-btn.pin-active .material-icon.icon-keep,
 .today-filter-btn.filter-active .material-icon.icon-keep,
 .plan-pin-filter-btn.filter-active .material-icon.icon-keep,
 .home-card-pin.is-pinned .material-icon.icon-keep { -webkit-mask-image: url('icons/keep_fill.svg'); mask-image: url('icons/keep_fill.svg'); }
 .material-icon.icon-person        { -webkit-mask-image: url('icons/person.svg'); mask-image: url('icons/person.svg'); }
+.material-icon.icon-refresh       { -webkit-mask-image: url('icons/refresh.svg'); mask-image: url('icons/refresh.svg'); }
 .material-icon.icon-attach-file   { -webkit-mask-image: url('icons/attach_file.svg'); mask-image: url('icons/attach_file.svg'); }
 .material-icon.icon-edit          { -webkit-mask-image: url('icons/edit.svg'); mask-image: url('icons/edit.svg'); }
 .material-icon.icon-delete        { -webkit-mask-image: url('icons/delete.svg'); mask-image: url('icons/delete.svg'); }
@@ -2448,6 +2450,7 @@ body {
   color: var(--text-muted);
   cursor: pointer;
 }
+.task-quick-tip-action-btn.pin-active { color: var(--accent); }
 .task-quick-tip-action-btn:hover,
 .task-quick-tip-action-btn:focus-visible {
   color: var(--accent);
@@ -2685,6 +2688,32 @@ body {
   gap: 8px;
   margin-bottom: 8px;
   flex-wrap: wrap;
+}
+
+/* BT-559: 詳細ヘッダー右端のリロード */
+.detail-reload-btn {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.detail-reload-btn:hover,
+.detail-reload-btn:focus-visible {
+  color: var(--accent);
+  background: var(--card);
+}
+
+.detail-reload-btn:disabled {
+  opacity: 0.4;
+  cursor: progress;
 }
 
 .detail-id {
@@ -10753,6 +10782,9 @@ body.is-home #board-lane-mode-btn {
 /* BT-522: EPICの子の開閉ボタン */
 .column-list .list-epic-toggle {
   flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 3px;
   width: 18px;
   height: 18px;
   padding: 0;
