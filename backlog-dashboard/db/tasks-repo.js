@@ -1,6 +1,7 @@
 'use strict';
 
 const externalLinksRepo = require('./external-links-repo');
+const { isAiActor, buildAiHeader } = require('./ai-header');
 
 // タスクCRUDの基本操作(BT-186)。個々のAPI固有ロジック(GitHub連携、reorderの
 // スコープ確定、ワークスペース移管の再採番等)は後続タスク(BT-189〜193)で追加する。
@@ -383,11 +384,12 @@ function formatJstMinute(date) {
  * 別の更新が入ると消える。ここでは読み取りと書き込みを1トランザクションで行い、原子的に追記する。
  * - 説明欄が空なら本文だけを入れ、空でなければ空行1つを挟んで末尾に足す。
  * - timestamp(既定true)なら、追記の先頭に「----YYYY-MM-DD HH:MM ADD----」(JST)の区切り行を入れる。
+ * - actorがAIの場合は、区切り行の代わりにAI用のヘッダ(BT-560)を入れる。locationの省略時はdefaultLocation(workspace)。
  * - 履歴(task_events)には記録しない(何度も追記するとノイズになるため)。updated_at/updated_byだけ更新する。
  * @returns {{taskId: string, descriptionLength: number}}
- * @throws code: not_found / invalid_text / invalid_timestamp
+ * @throws code: not_found / invalid_text / invalid_timestamp / invalid_header
  */
-function appendDescription(db, displayId, text, { timestamp, actor, now = new Date() } = {}) {
+function appendDescription(db, displayId, text, { timestamp, actor, session, location, defaultLocation, now = new Date() } = {}) {
   if (timestamp !== undefined && typeof timestamp !== 'boolean') {
     throw appendError('invalid_timestamp', 'timestamp must be a boolean');
   }
@@ -397,13 +399,19 @@ function appendDescription(db, displayId, text, { timestamp, actor, now = new Da
   if (body.length > APPEND_DESCRIPTION_MAX_LENGTH) {
     throw appendError('invalid_text', `text must be ${APPEND_DESCRIPTION_MAX_LENGTH} characters or fewer`);
   }
-  const block = timestamp === false ? body : `----${formatJstMinute(now)} ADD----\n${body}`;
   const actionActor = normalizeActor(actor);
 
   db.exec('BEGIN');
   try {
     const existing = getByDisplayId(db, displayId);
     if (!existing) throw appendError('not_found', `Task not found: ${displayId}`);
+    let block = body;
+    if (timestamp !== false) {
+      // ヘッダの後ろは空行を挟む(挟まないと本文まで引用になる)
+      block = isAiActor(actionActor)
+        ? `${buildAiHeader({ actor: actionActor, session, location: location ?? defaultLocation?.(existing.workspace), now })}\n\n${body}`
+        : `----${formatJstMinute(now)} ADD----\n${body}`;
+    }
     const current = (existing.description || '').replace(/\s+$/, '');
     const next = current ? `${current}\n\n${block}` : block;
     db.prepare('UPDATE tasks SET description = ?, updated_at = ?, updated_by = ? WHERE display_id = ?')
