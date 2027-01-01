@@ -11148,8 +11148,7 @@ img.avatar-custom { border-radius: 50%; object-fit: cover !important; filter: no
 .avatar-samples-mini { grid-template-columns: 1fr 1fr; }
 .avatar-sample { position: relative; display: flex; flex-direction: column; overflow: hidden; min-height: 48px; padding: 5px 8px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--text); font-size: .7rem; }
 .avatar-sample-id { color: var(--text-muted); font-size: .62rem; }
-.avatar-samples-list .avatar-sample { flex-direction: row; align-items: center; gap: 6px; min-height: 28px; padding-right: 30px; white-space: nowrap; }
-.avatar-samples-list .card-avatar-icon { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); }
+.avatar-samples-list .avatar-sample { flex-direction: row; align-items: center; gap: 6px; min-height: 28px; white-space: nowrap; }
 #settings-tab-avatar.is-editing > :is(.avatar-display, .avatar-list) { display: none; }
 
 .avatar-editor { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 12px; color: var(--text); }
@@ -11162,12 +11161,6 @@ img.avatar-custom { border-radius: 50%; object-fit: cover !important; filter: no
 .avatar-status { min-height: 1.2em; margin-top: 8px; color: var(--text-muted); font-size: .75rem; }
 
 /* --- BT-549: ボードの担当アバター・コメント行・子タスクのホバー一覧 --- */
-
-.card-avatar-icon { flex: 0 0 auto; display: inline-flex; margin-left: auto; }
-.card-avatar-icon .comment-avatar { width: 18px; height: 18px; }
-.card-avatar-icon .material-icon { width: 12px; height: 12px; }
-.column-list .card.has-avatar-icon:not(.card-epic) { padding-right: 30px; }
-.column-list .card.has-avatar-icon:not(.card-epic) > .card-avatar-icon { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
 
 .card-comment .comment-avatar { width: 16px; height: 16px; }
 .card-comment .comment-avatar .material-icon { width: 11px; height: 11px; margin: 0; opacity: 1; }
@@ -11188,15 +11181,19 @@ img.avatar-custom { border-radius: 50%; object-fit: cover !important; filter: no
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
   animation: spin 1s linear infinite; }
-.card-avatar-icon.running-avatar { margin: 0 0 0 auto; }
-.card-avatar-icon.running-avatar .comment-avatar { width: 16px; height: 16px; }
 
 /* BT-564: 実行中でない時の担当アバター。位置と大きさは実行中の枠(.running-avatar)に揃える */
 .card-id-avatar { display: inline-flex; flex: 0 0 auto; margin: 0 6px 0 3px; vertical-align: middle; }
 .card-id-avatar .comment-avatar { width: 14px; height: 14px; }
 .card-id-avatar .material-icon { width: 10px; height: 10px; }
+.card-id-avatar.is-empty { width: 14px; height: 14px; }
 .avatar-sample-id { display: flex; align-items: center; }
 
 /* BT-564: フッター・レーン見出し・ホームも、ボードと同じ実行中の表示にする */
 .running-chip .running-avatar, .board-lane-running-chip .running-avatar, .home-running-item .running-avatar { margin-right: 2px; }
 .home-list-running .running-avatar { margin-right: 4px; }
+
+/* BT-566: タスクIDは、どの画面でも太字にする(色はテーマに従う) */
+body :is(.card-id, .list-child-id, .avatar-sample-id, .board-lane-running-id, .running-chip-id, .home-running-id,
+  .search-result-id, .task-quick-tip-id, .task-quick-tip-tree-id, .detail-id, .detail-parent-crumb-id, .activity-id,
+  .weekly-task-id, .parent-picker-item-id, .parent-field-item-id, .import-id-link) { font-weight: 800; }

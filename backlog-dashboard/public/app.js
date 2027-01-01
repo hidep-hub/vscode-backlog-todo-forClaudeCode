@@ -5169,9 +5169,8 @@ function renderBoard(data) {
 
       card.innerHTML = `${pinHtml}${cardActionsHtml}${idHtml}${titleHtml}${metaHtml}${commentLineHtml}${cornerFooterHtml}`;
 
-      // BT-549: 担当アバター。リストのEPIC行には出さない(子の行に出る)
-      if (!isCompact && !(isListView && isEpic)) addCardAvatar(card, item, isListView ? 'list' : isMiniView ? 'mini' : 'card');
-      if (isListView) moveRunningToAvatarIcon(card, item);
+      // BT-549: 担当アバター。リストのEPIC行には出さない(子の行に出る。BT-566: 空きだけ確保する)
+      if (!isCompact) addCardAvatar(card, item, isListView ? 'list' : isMiniView ? 'mini' : 'card', isListView && isEpic);
       if (!isCompact && !isListView && isEpic) attachChildHoverTip(card, item);
 
       // BT-516: リスト表示のEPICは、配下の子を全件、枠の中にインデントして並べる
@@ -10736,21 +10735,15 @@ function cardAvatarOptions() {
   return avatarLogic.cardAvatarOptions(loadSettings());
 }
 
-// BT-549/BT-564: カード・ミニカードはIDの左の小さいアイコン(実行中の枠と同じ位置)、リストは右端。
-// viewは'card'|'mini'|'list'
-function addCardAvatar(el, item, view) {
-  const options = cardAvatarOptions();
-  const agentId = avatarLogic.cardAvatarAgent(item, { show: options[view], hideOwn: options.hideOwn });
-  if (!agentId) return;
-  const avatar = commentLogic.buildCommentAuthorHtml(agentId);
-  if (view === 'list') {
-    el.classList.add('has-avatar-icon');
-    el.insertAdjacentHTML('beforeend', `<span class="card-avatar-icon">${avatar}</span>`);
-    return;
-  }
+// BT-549/BT-564/BT-566: どの表示形式も、IDの左の小さいアイコン(実行中の枠と同じ位置)。
+// viewは'card'|'mini'|'list'。IDの位置をそろえるため、アバターを出さないカード・行にも同じ幅の空きを入れる(BT-566)
+function addCardAvatar(el, item, view, blank = false) {
   if (el.querySelector('.running-avatar')) return; // 実行中は、同じ位置に枠付きで出ている
-  const host = el.querySelector(':scope > .card-id, :scope > .avatar-sample-id') || el.querySelector(':scope > .card-title') || el;
-  host.insertAdjacentHTML('afterbegin', `<span class="card-id-avatar">${avatar}</span>`);
+  const options = cardAvatarOptions();
+  const agentId = blank ? null : avatarLogic.cardAvatarAgent(item, { show: options[view], hideOwn: options.hideOwn });
+  const avatar = agentId ? commentLogic.buildCommentAuthorHtml(agentId) : '';
+  const host = el.querySelector(':scope > .card-id, :scope > .list-child-id, :scope > .avatar-sample-id') || el.querySelector(':scope > .card-title') || el;
+  host.insertAdjacentHTML('afterbegin', `<span class="card-id-avatar${avatar ? '' : ' is-empty'}">${avatar}</span>`);
 }
 
 // BT-564: ボードの実行中の目印。担当アバターは動かさず、枠の光だけを回す。表示設定に関係なく出す
@@ -10760,15 +10753,6 @@ function runningAgentOf(item) {
 
 function runningAvatarHtml(item) {
   return `<span class="running-avatar">${commentLogic.buildCommentAuthorHtml(runningAgentOf(item))}</span>`;
-}
-
-// リストで右端に担当アバターがある行は、そこに枠を付けて、左の目印はなくす
-function moveRunningToAvatarIcon(el, item) {
-  const icon = el.querySelector(':scope > .card-avatar-icon');
-  if (!item.running || !icon) return;
-  el.querySelector('.running-avatar')?.remove();
-  icon.classList.add('running-avatar');
-  icon.innerHTML = commentLogic.buildCommentAuthorHtml(runningAgentOf(item));
 }
 
 // BT-549: EPICアイコン・子タスク数バッジのマウスオーバーで子タスクの一覧を出す(boardが持つ情報だけで作る)
@@ -10825,7 +10809,6 @@ function buildListChildrenEl(epic, children, colMatch) {
     row.title = `${child.id} ${child.title}（${child.status || child.statusCode}）`;
     row.innerHTML = `<span class="list-child-id">${child.running ? runningAvatarHtml(child) : ''}${escapeHtml(child.id)}</span><span class="list-child-title">${escapeHtml(child.title)}</span>${buildListChildMarksHtml(child)}`;
     addCardAvatar(row, child, 'list'); // BT-549
-    moveRunningToAvatarIcon(row, child);
     row.addEventListener('click', (ev) => {
       if (selectionMode) return; // 選択モード中はEPICカードの選択として扱う(バブリングさせる)
       ev.stopPropagation();
