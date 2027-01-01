@@ -11090,15 +11090,35 @@ textarea.image-uploading { cursor: progress; opacity: 0.7; }
 img.avatar-custom { border-radius: 50%; object-fit: cover !important; filter: none !important; padding: 0 !important; }
 .running-agent .running-agent-icon.avatar-custom { width: 24px; height: 24px; }
 
-.avatar-list { list-style: none; margin: 8px 0 0; padding: 0; }
-.avatar-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
-.avatar-preview { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: #334155; }
+.avatar-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; }
+.avatar-row { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid var(--border); border-radius: 8px; }
+.avatar-preview { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; background: var(--bg); color: var(--text-muted); }
+.avatar-preview.comment-avatar-claude { background: #f97316; }
+.avatar-preview.comment-avatar-codex { background: #0ea5e9; }
+.avatar-preview.comment-avatar-kiro { background: #7c3aed; }
+.avatar-preview.comment-avatar-kiro-crew { background: #6d28d9; }
 .avatar-preview img { width: 64%; height: 64%; object-fit: contain; }
-.avatar-preview.is-custom { background: var(--bg); }
 .avatar-preview.is-custom img { width: 100%; height: 100%; object-fit: cover; }
-.avatar-name { flex: 1; min-width: 0; color: var(--text); font-size: .85rem; }
-.avatar-row button, .avatar-editor-actions button { padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: .75rem; cursor: pointer; }
+.avatar-name { color: var(--text); font-size: .8rem; }
+.avatar-row button, .avatar-editor-actions button { padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: .7rem; cursor: pointer; white-space: nowrap; }
 .avatar-row button:disabled, .avatar-editor-actions button:disabled { opacity: .4; cursor: default; }
+
+/* BT-563: 表示形式ごとのオン・オフとサンプル */
+.avatar-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.avatar-view { padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.avatar-view > .settings-check { margin-bottom: 6px; white-space: nowrap; }
+.avatar-samples { display: grid; gap: 4px; }
+.avatar-samples-mini { grid-template-columns: 1fr 1fr; }
+.avatar-sample { position: relative; display: flex; flex-direction: column; overflow: hidden; min-height: 48px; padding: 5px 8px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--text); font-size: .7rem; }
+.avatar-sample > span:not(.card-avatar-icon) { position: relative; z-index: 1; }
+.avatar-sample-id { color: var(--text-muted); font-size: .62rem; }
+.avatar-sample .card-avatar-bg { right: 8px; width: 40px; height: 40px; }
+.avatar-samples-mini .avatar-sample { min-height: 100px; }
+.avatar-samples-mini .card-avatar-bg { right: 2px; }
+.avatar-samples-list .avatar-sample { flex-direction: row; align-items: center; gap: 6px; min-height: 28px; padding-right: 30px; white-space: nowrap; }
+.avatar-samples-list .card-avatar-icon { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); }
+#settings-tab-avatar.is-editing > :is(.avatar-display, .avatar-list) { display: none; }
+
 .avatar-editor { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 12px; color: var(--text); }
 .avatar-editor[hidden] { display: none; }
 .avatar-editor-stage { position: relative; width: 200px; height: 200px; overflow: hidden; border: 1px solid var(--border); background: repeating-conic-gradient(#cbd5e1 0 25%, #f1f5f9 0 50%) 0 0 / 16px 16px; }

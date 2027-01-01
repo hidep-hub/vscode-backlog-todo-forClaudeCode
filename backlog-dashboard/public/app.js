@@ -3978,20 +3978,35 @@ const settingsCardSizeEl = document.getElementById('settings-card-size');
 const settingsDescriptionZoomEl = document.getElementById('settings-description-zoom');
 const settingsSmartAddEl = document.getElementById('settings-smart-add');
 
-// BT-549: アバタータブの表示設定
-const settingsCardAvatarEl = document.getElementById('settings-card-avatar');
+// BT-549/BT-563: アバタータブの表示設定とサンプル
+const avatarViewInputs = [...document.querySelectorAll('[data-avatar-view]')];
 const settingsCardAvatarHideOwnEl = document.getElementById('settings-card-avatar-hide-own');
+// サンプルは「AIが対応」と「自分で作って自分で対応」の2件。ボードと同じaddCardAvatarで描く
+const AVATAR_SAMPLES = [
+  { id: 'TR-001', title: 'AIが対応', item: { origin: 'user', statusCode: 'todo', lastAgentId: 'claude-code' } },
+  { id: 'TR-002', title: '自分で対応', item: { origin: 'user', statusCode: 'todo', lastAgentId: 'user' } },
+];
 function populateCardAvatarSettings() {
-  const { show, hideOwn } = cardAvatarOptions();
-  settingsCardAvatarEl.checked = show;
-  settingsCardAvatarHideOwnEl.checked = hideOwn;
-  settingsCardAvatarHideOwnEl.disabled = !show;
+  const options = cardAvatarOptions();
+  for (const input of avatarViewInputs) input.checked = options[input.dataset.avatarView];
+  settingsCardAvatarHideOwnEl.checked = options.hideOwn;
+  document.querySelectorAll('[data-avatar-sample]').forEach((box) => {
+    box.innerHTML = '';
+    for (const sample of AVATAR_SAMPLES) {
+      const el = document.createElement('div');
+      el.className = 'avatar-sample';
+      el.innerHTML = `<span class="avatar-sample-id">${sample.id}</span><span class="avatar-sample-title">${sample.title}</span>`;
+      addCardAvatar(el, sample.item, box.dataset.avatarSample);
+      box.appendChild(el);
+    }
+  });
 }
-for (const el of [settingsCardAvatarEl, settingsCardAvatarHideOwnEl]) {
+for (const el of [...avatarViewInputs, settingsCardAvatarHideOwnEl]) {
   el.addEventListener('change', () => {
     const settings = loadSettings();
-    settings.cardAvatar = settingsCardAvatarEl.checked;
+    settings.cardAvatarViews = Object.fromEntries(avatarViewInputs.map(i => [i.dataset.avatarView, i.checked]));
     settings.cardAvatarHideOwn = settingsCardAvatarHideOwnEl.checked;
+    delete settings.cardAvatar;
     saveSettings(settings);
     populateCardAvatarSettings();
     if (viewMode === 'board' && lastBoardData) renderBoard(lastBoardData);
@@ -5038,7 +5053,7 @@ function renderBoard(data) {
       card.innerHTML = `${pinHtml}${cardActionsHtml}${idHtml}${titleHtml}${metaHtml}${commentLineHtml}${cornerFooterHtml}`;
 
       // BT-549: 担当アバター。リストのEPIC行には出さない(子の行に出る)
-      if (!isCompact && !(isListView && isEpic)) addCardAvatar(card, item, isListView);
+      if (!isCompact && !(isListView && isEpic)) addCardAvatar(card, item, isListView ? 'list' : isMiniView ? 'mini' : 'card');
       if (!isCompact && !isListView && isEpic) attachChildHoverTip(card, item);
 
       // BT-516: リスト表示のEPICは、配下の子を全件、枠の中にインデントして並べる
@@ -10602,17 +10617,17 @@ function attachListChildren(card, epic, colMatch) {
   }
 }
 
-// BT-549: 担当アバターの表示設定(初期値: 表示する / 自分で作って自分で対応したものも表示する)
+// BT-549: 担当アバターの表示設定(表示形式ごと。BT-563。初期値はすべて表示)
 function cardAvatarOptions() {
-  const settings = loadSettings();
-  return { show: settings.cardAvatar !== false, hideOwn: settings.cardAvatarHideOwn === true };
+  return avatarLogic.cardAvatarOptions(loadSettings());
 }
 
-// BT-549: タイル・ミニカードは右側の薄い背景、リストは右端の丸アイコン
-function addCardAvatar(el, item, asIcon) {
-  const agentId = avatarLogic.cardAvatarAgent(item, cardAvatarOptions());
+// BT-549: カード・ミニカードは右側の薄い背景、リストは右端の丸アイコン。viewは'card'|'mini'|'list'
+function addCardAvatar(el, item, view) {
+  const options = cardAvatarOptions();
+  const agentId = avatarLogic.cardAvatarAgent(item, { show: options[view], hideOwn: options.hideOwn });
   if (!agentId) return;
-  if (asIcon) {
+  if (view === 'list') {
     el.classList.add('has-avatar-icon');
     el.insertAdjacentHTML('beforeend', `<span class="card-avatar-icon">${commentLogic.buildCommentAuthorHtml(agentId)}</span>`);
     return;
@@ -10675,7 +10690,7 @@ function buildListChildrenEl(epic, children, colMatch) {
     row.dataset.taskId = child.id;
     row.title = `${child.id} ${child.title}（${child.status || child.statusCode}）`;
     row.innerHTML = `<span class="list-child-id">${child.running ? '<span class="running-spinner"></span>' : ''}${escapeHtml(child.id)}</span><span class="list-child-title">${escapeHtml(child.title)}</span>${buildListChildMarksHtml(child)}`;
-    addCardAvatar(row, child, true); // BT-549
+    addCardAvatar(row, child, 'list'); // BT-549
     row.addEventListener('click', (ev) => {
       if (selectionMode) return; // 選択モード中はEPICカードの選択として扱う(バブリングさせる)
       ev.stopPropagation();

@@ -4,6 +4,7 @@
 (function () {
   const STAGE = 200; // 調整用の枠(px)
   const OUTPUT = 256; // 保存するPNGの一辺(px)
+  const tabEl = document.getElementById('settings-tab-avatar');
   const listEl = document.getElementById('avatar-settings-list');
   const editorEl = document.getElementById('avatar-editor');
   const canvas = document.getElementById('avatar-editor-canvas');
@@ -22,8 +23,13 @@
   function renderList() {
     listEl.innerHTML = avatarLogic.AGENT_IDS.map(id => {
       const meta = avatarLogic.agentMeta(id);
+      // 初期画像はコメント欄と同じAIごとの色の丸にする(BT-563)
+      const color = meta.custom ? ' is-custom' : ` ${commentLogic.commentAgentMeta(id).avatarClass || ''}`;
+      const image = id === 'user' && !meta.custom
+        ? '<span class="material-icon icon-person" aria-hidden="true"></span>'
+        : `<img src="${meta.icon}" alt="">`;
       return `<li class="avatar-row" data-agent="${id}">`
-        + `<span class="avatar-preview${meta.custom ? ' is-custom' : ''}"><img src="${meta.icon}" alt=""></span>`
+        + `<span class="avatar-preview${color}">${image}</span>`
         + `<span class="avatar-name">${meta.label}</span>`
         + '<button type="button" class="avatar-change-btn">画像を変更</button>'
         + `<button type="button" class="avatar-reset-btn"${meta.custom ? '' : ' disabled'}>初期画像に戻す</button></li>`;
@@ -33,6 +39,7 @@
   function closeEditor() {
     edit = null;
     editorEl.hidden = true;
+    tabEl.classList.remove('is-editing');
   }
 
   function draw(target, size) {
@@ -56,9 +63,9 @@
       zoomEl.value = '1';
       titleEl.textContent = `${avatarLogic.agentMeta(agent).label} の画像を調整`;
       editorEl.hidden = false;
+      tabEl.classList.add('is-editing'); // 画面の高さを抑えるため、調整中は一覧とサンプルを隠す
       setStatus('');
       draw(canvas, STAGE);
-      editorEl.scrollIntoView({ block: 'nearest' });
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
@@ -77,6 +84,7 @@
       }
       avatarLogic.setCustomAvatars(data.avatars);
       renderList();
+      populateCardAvatarSettings();
       setStatus(doneMessage);
       return true;
     } catch {
