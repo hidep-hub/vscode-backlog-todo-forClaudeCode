@@ -11197,3 +11197,15 @@ img.avatar-custom { border-radius: 50%; object-fit: cover !important; filter: no
 body :is(.card-id, .list-child-id, .avatar-sample-id, .board-lane-running-id, .running-chip-id, .home-running-id,
   .search-result-id, .task-quick-tip-id, .task-quick-tip-tree-id, .detail-id, .detail-parent-crumb-id, .activity-id,
   .weekly-task-id, .parent-picker-item-id, .parent-field-item-id, .import-id-link) { font-weight: 800; }
+
+/* BT-502: 外部でclose済みのタスクの通知 */
+.external-close-banner { position: fixed; bottom: 52px; left: 50%; transform: translateX(-50%); z-index: 50; max-width: calc(100vw - 24px); padding: 8px 18px; border: 1px solid #d97706; border-radius: 999px; background: #fef3c7; color: #78350f; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); font: inherit; font-size: 13px; cursor: pointer; }
+.external-close-banner[hidden] { display: none; }
+.external-close-mark { display: inline-block; margin-inline-end: 4px; padding: 0 5px; border-radius: 4px; background: #d97706; color: #fff; font-size: 10px; font-weight: 700; vertical-align: middle; }
+.external-close-modal { width: min(640px, 92vw); max-height: 80vh; display: flex; flex-direction: column; }
+.external-close-list { overflow-y: auto; }
+.external-close-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-block-end: 1px solid rgba(127, 127, 127, 0.3); text-align: start; }
+.external-close-modal .external-close-row button { flex: none; width: auto; margin: 0; }
+.external-close-info { min-width: 0; overflow-wrap: anywhere; }
+.settings-group.settings-external-close > label { display: flex; align-items: center; gap: 8px; text-transform: none; cursor: pointer; }
+.settings-group.settings-external-close input[type="checkbox"] { width: auto; flex: none; margin: 0; }

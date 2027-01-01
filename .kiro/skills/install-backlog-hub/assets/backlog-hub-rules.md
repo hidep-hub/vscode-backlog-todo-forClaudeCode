@@ -1,6 +1,6 @@
 # バックログ管理ルール（backlog-dashboard 連携・共通正本）
 
-> 対応API version: 2.50.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514、BM-184、BT-511、BT-519、BT-543、BT-551、BT-552、BT-555、BT-548、BT-549、BT-560。このバージョンより古いAPIには一部の記述が適用されない場合がある）
+> 対応API version: 2.51.0（BT-459、BT-212、BT-336、BT-372、BT-377、BT-393、BT-408、BM-071、BM-072、BT-412、BM-074、BM-099、BT-291、BT-438、BM-105、BT-444、BT-442、BT-446、BM-121、BM-112、BT-450、BM-126、BT-458、BM-135、BM-136、BM-138、BM-155、BM-156、BM-158、BM-164、BT-470、BT-487、BT-479、BT-488、BM-174、BM-175、BT-497、BT-499、BT-498、BT-513、BT-514、BM-184、BT-511、BT-519、BT-543、BT-551、BT-552、BT-555、BT-548、BT-549、BT-560、BT-502。このバージョンより古いAPIには一部の記述が適用されない場合がある）
 
 > ⚠️ **【最重要・読み飛ばし禁止】このファイル（`AGENTS.md.sample`）を編集したら、必ず `scripts/install-agent-rules.ps1` を実行して反映する。** 配布先（リポジトリ内の`.claude`・`.kiro`の`assets/backlog-hub-rules.md`、端末の`~/.claude`・`~/.codex`・`~/.kiro`）を手で編集・コピーしてはならない。手順は次々節「ルール正本と配布方式」にある。
 
@@ -208,6 +208,10 @@ AGENTS.md.sample（Git管理の唯一の正本）
     - `GET /api/avatars` → `{avatars:{<agent>:url}}`（差し替え済みだけ）/ `GET /api/avatar/<agent>?v=…`（配信。【BT-560】差し替えが無ければ初期画像）/ `POST /api/upload-avatar?agent=<agent>`（本文はPNGのバイナリ。1MBまで。PNG以外は415、超過は413、不正な`agent`は400）/ `POST /api/delete-avatar {agent}`（初期画像に戻す）
     - overview（`GET /api/workspace-overview`・WebSocket）に`avatars`が付き、差し替えは開いている画面にも反映される。画面は位置と拡大を調整して256×256のPNGにしてから送る（丸抜きは表示側で行い、画像には焼き込まない）。差し替えは利用者の好みの設定なので、AIは指示が無い限り行わない
   - **ボードの担当表示(BT-549、API 2.49.0)**: `GET /api/board`・`GET /api/task/:id`・WebSocketのitem(子にも)に、実行中の開始日時`runningSince`(実行中でなければ`null`)、最後に実行した担当`lastAgentId`とその開始日時`lastRunAt`(一度も実行していなければ`null`)が付く。画面はこの担当(無ければ作成者)のアバターをカードに出す。AIが`toggle-running`に自身の`actor`を渡すと、そのAIが担当として表示される
+  - **外部でclose済みの確認(BT-502、API 2.51.0)**: backlogでは未完了なのに、紐づく外部issue(GitHub/GitLabはclosed、Redmineは終了扱いのステータス)がclose済みのタスクを返す。読み取りだけで、状態は変えない。ワークスペースごとに有効化する(`config.json`の`projects[].externalCloseCheck`、既定はオフ。画面は設定の「ワークスペース」タブ)。無効なワークスペース、未完了の紐づきタスクが無い場合は外部へ通信しない
+    - 確認: `GET /api/external-close-check?workspace=<projects[].file>&taskId=XX-001&refresh=1`(どれも省略可)→ `{enabled, checkedAt, items:[{taskId,title,workspace,links:[{source,key,url,closedAt,reason}]}], errors:[{workspace,source,message}]}`。結果は5分キャッシュし、`refresh=1`で取り直す。未登録の`workspace`は400、存在しない`taskId`は404。外部への通信の失敗は`errors`に入り、200で返る。`reason`はGitHubのclose理由(`not_planned`など)
+    - 設定: `GET /api/external-close-check-setting?prefix=XX` / `POST /api/external-close-check-setting {prefix, enabled}`(`enabled`はboolean)
+    - `POST /api/update-status`の`skipCommentIfClosed:true`: `done`にする時、GitHub Issueがclose済みなら完了コメントの投稿とcloseを行わない(openなら従来どおり)。省略時の動きは変わらない。完了日を外部のclose日時にする場合は、続けて`update-task`の`completedAt`を渡す
 
 ## ステータス値の意味（`todo` / `ready` / `do` / `done`）
 - 4値のみ（`未着手`→`todo`、`未着手（素材あり）`→`ready`、`進行中`→`do`、`完了`→`done`）
@@ -241,6 +245,7 @@ AGENTS.md.sample（Git管理の唯一の正本）
 1. `GET /api/task/:id`（BT-222）でタスクの説明欄を読む — `/api/board`の全件走査はしない。この時点では状態変更・実行中フラグON・ファイル変更をしない
 2. 説明欄に引き継ぎファイルパスがあれば読み込み、内容を「バグ」「新規要望」「調査・資料・その他」に分類する
    - **画像の確認（BT-514）**: 説明欄に`![…](/api/task-image/<内部ID>/<ファイル名>)`がある、または`GET /api/task/:id`の`attachmentCount`が1以上（`attachments`にURLの一覧が入る）なら、**分類の前に画像を読む**。画像は再現手順・期待する見た目・指示の代わりになっていることが多く、読まずに方針を決めない。読み方は2通りで、①同じ端末なら`<backlogDir>/attachments/<内部ID>/<ファイル名>`（URLの`/api/task-image/`より後ろがそのままパスになる。`backlogDir`は`config.json`、通常`~/.backlog`）を画像として読む。②ファイルが見えない環境では`GET http://localhost:<port>/api/task-image/<内部ID>/<ファイル名>`をローカルの一時ファイルに保存して読む。読んだ内容は調査結果に反映し、画像だけでは意図が読み取れない時や、判読できない時（アニメーションGIFなど）は、推測せずユーザーに確認する。**画像には個人情報や認証情報が写っていることがある**ため、内容を説明欄・コメント・外部サービス（GitHub Issue等）へ転記せず、必要な要点の要約にとどめる
+   - **外部でclose済みかの確認（BT-502）**: タスクに外部issueが紐づいていれば（`githubIssueNumber`か`externalLinks`がある）、`GET /api/external-close-check?taskId=XX-001&refresh=1`を呼ぶ。`items`に出た場合は、**別の環境で対応済みの可能性がある**ことを最初に伝え、DONEにするか続けるかをユーザーに確認する（自己判断でDONEにしない。DONEにする時は`skipCommentIfClosed:true`を付ける）。`enabled:false`は確認が無効のワークスペースで、何もしなくてよい
 3. 分類に応じて、再現確認・既存実装の確認・影響範囲の把握など、方針を決めるために必要最小限の**読み取り専用の調査**だけを行う。コード編集、設定変更、書き込みAPI、状態変更は行わない
 4. ユーザーへ、調査結果（根拠・影響範囲）、対応方針（選択肢があれば推奨案と理由）、対象外、検証方法を提示し、明示的な承認を待つ
 5. ユーザーが「進めよう」等で承認した後に、合意した方針を説明欄へ記録し、状態を`do`へ変更（`update-status {taskId, newStatus:"do", actor:"<自分のAI識別子>"}`）し、実行中フラグON（`toggle-running {taskId, value:true, actor:"<自分のAI識別子>"}`）にしてから実装・変更を始める

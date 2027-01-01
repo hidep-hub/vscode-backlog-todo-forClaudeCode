@@ -194,6 +194,10 @@
               <span id="settings-column-visibility-status"></span>
             </div>
           </div>
+          <div class="settings-group settings-external-close">
+            <label><input type="checkbox" id="settings-external-close" disabled> 外部でclose済みのタスクを知らせる</label>
+            <p class="column-visibility-hint">ボード表示と着手の時に、紐づくIssue・チケットの状態を確認します（このワークスペースのみ）</p>
+          </div>
           <details class="settings-group settings-group-github settings-integration" id="settings-github-details">
             <summary class="settings-integration-summary"><span class="settings-brand-label"><span class="settings-brand-icon" data-brand="github" aria-hidden="true"></span>GitHub連携</span><span class="settings-integration-badge" id="settings-github-badge" data-state="none">未設定</span></summary>
             <div class="settings-field"><span class="material-icon icon-link settings-field-icon" title="リポジトリURL" aria-hidden="true"></span><input type="text" id="settings-github-repo-url" placeholder="https://github.com/owner/repo" aria-label="リポジトリURL"></div>
@@ -368,5 +372,6 @@
   <script src="categories.js"></script>
   <script src="comments.js"></script>
   <script src="attachments.js"></script>
+  <script src="external-close.js"></script>
 </body>
 </html>
