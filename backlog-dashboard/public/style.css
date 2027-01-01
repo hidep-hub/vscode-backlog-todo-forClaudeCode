@@ -1708,7 +1708,8 @@ body {
 
 /* --- Column --- */
 .column {
-  flex: 1;
+  /* BT-565: 列幅の比率。未調整の列は全て100(=均等) */
+  flex: var(--col-grow, 100) 1 0;
   min-width: 220px;
   /* BT-379: 上限を設けず、広い画面では列幅を自動計算で均等に広げる */
   background: var(--surface);
@@ -2010,6 +2011,52 @@ body {
 
 .column-compact .column-body {
   gap: 4px;
+}
+
+/* BT-565: 境界をドラッグして幅を調整した完了列は、上限を外す(狭幅の上限は詳細度が高いのでそのまま効く) */
+.column-compact.column-width-custom {
+  max-width: none;
+}
+
+/* BT-565: 列の境界のつまみ。列間の隙間(--col-gap)にちょうど重なる */
+.column-resizer {
+  flex: 0 0 var(--col-gap);
+  margin: 0 calc(-1 * var(--col-gap));
+  position: relative;
+  /* OS/ブラウザ標準のcol-resizeは白く、明るい背景に埋もれるため、白フチ付きの濃い絵を使う */
+  cursor: url('icons/cursor-col-resize.svg') 12 12, col-resize;
+  touch-action: none;
+}
+.column-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.12s;
+}
+.column-resizer:hover::after,
+.column-resizer.dragging::after {
+  background: var(--accent);
+}
+body.column-resizing {
+  user-select: none;
+}
+/* ドラッグ中はカードやボタンの上を通ってもカーソルを変えない */
+body.column-resizing,
+body.column-resizing * {
+  cursor: url('icons/cursor-col-resize.svg') 12 12, col-resize !important;
+}
+html[data-board-compact] .column-resizer {
+  display: none;
+}
+@media (max-width: 800px) {
+  .column-resizer {
+    display: none;
+  }
 }
 
 .card-compact {

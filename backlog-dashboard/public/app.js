@@ -4763,9 +4763,112 @@ function renderProjectBadges(data) {
   }).join('');
 }
 
+// --- BT-565: 列の境界をドラッグして列幅を変える(隣り合う2列で幅を分け合う) ---
+// 比率はブラウザへ列IDごとに保存し、全ワークスペース・全レーンで共通。CSS変数--col-growで渡すため、
+// 縦積みや狭幅の横並び(flexを上書きするCSS)では無視される。つまみはその幅では非表示。
+const COLUMN_WIDTH_KEY = 'colWidthWeights';
+let columnWidthWeights = columnWidthLogic.parseWeights((() => { try { return localStorage.getItem(COLUMN_WIDTH_KEY); } catch (e) { return null; } })());
+let columnResizing = false;
+let renderPendingAfterResize = false;
+
+function applyColumnWidth(colEl) {
+  const weight = columnWidthWeights[colEl.dataset.colId];
+  if (weight === undefined) colEl.style.removeProperty('--col-grow');
+  else colEl.style.setProperty('--col-grow', weight);
+  colEl.classList.toggle('column-width-custom', weight !== undefined);
+}
+
+function applyColumnWidths() {
+  boardEl.querySelectorAll('.board-columns > .column').forEach(applyColumnWidth);
+}
+
+function saveColumnWidths() {
+  try { localStorage.setItem(COLUMN_WIDTH_KEY, JSON.stringify(columnWidthWeights)); } catch (e) { /* 記憶できなくても今の表示には効く */ }
+}
+
+function buildColumnResizer() {
+  const handle = document.createElement('div');
+  handle.className = 'column-resizer';
+  handle.title = 'ドラッグで列幅を変更 / ダブルクリックで均等に戻す';
+  handle.setAttribute('aria-hidden', 'true');
+  handle.addEventListener('pointerdown', startColumnResize);
+  handle.addEventListener('dblclick', () => {
+    columnWidthWeights = {};
+    saveColumnWidths();
+    applyColumnWidths();
+  });
+  return handle;
+}
+
+// 列と列の間につまみを差し込みながら、列を並べる
+function appendBoardColumns(columnsEl, columnEls) {
+  columnEls.forEach((colEl, index) => {
+    if (index > 0) columnsEl.appendChild(buildColumnResizer());
+    columnsEl.appendChild(colEl);
+  });
+}
+
+function startColumnResize(e) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const handle = e.currentTarget;
+  const leftEl = handle.previousElementSibling;
+  const rightEl = handle.nextElementSibling;
+  const columns = [...handle.parentElement.querySelectorAll(':scope > .column')].map(el => ({
+    id: el.dataset.colId,
+    width: el.getBoundingClientRect().width,
+    compact: el.classList.contains('column-compact'),
+  }));
+  const left = columns.find(c => c.id === leftEl.dataset.colId);
+  const right = columns.find(c => c.id === rightEl.dataset.colId);
+  const minLeft = parseFloat(getComputedStyle(leftEl).minWidth) || 0;
+  const minRight = parseFloat(getComputedStyle(rightEl).minWidth) || 0;
+  const startWidths = { left: left.width, right: right.width };
+  const saved = columnWidthWeights;
+  const startX = e.clientX;
+  let moved = false;
+  // ドラッグ中にWebSocket更新でボードが作り直されると、つまみと列が消えるため、再描画は離すまで待たせる
+  columnResizing = true;
+  handle.classList.add('dragging');
+  document.body.classList.add('column-resizing');
+
+  const onMove = (ev) => {
+    const dx = ev.clientX - startX;
+    if (!moved && Math.abs(dx) < 2) return; // クリックやダブルクリックでは幅を保存しない
+    moved = true;
+    const next = columnWidthLogic.resizePair(startWidths.left, startWidths.right, dx, minLeft, minRight);
+    left.width = next.left;
+    right.width = next.right;
+    columnWidthWeights = columnWidthLogic.weightsFromWidths(columns, saved, [left.id, right.id]);
+    applyColumnWidths();
+  };
+  const onEnd = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    window.removeEventListener('blur', onEnd);
+    handle.classList.remove('dragging');
+    document.body.classList.remove('column-resizing');
+    columnResizing = false;
+    if (moved) saveColumnWidths();
+    if (renderPendingAfterResize) {
+      renderPendingAfterResize = false;
+      renderBoard(lastBoardData);
+    }
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onEnd);
+  window.addEventListener('pointercancel', onEnd);
+  window.addEventListener('blur', onEnd);
+}
+
 function renderBoard(data) {
   hideBoardInitialLoading();
   lastBoardData = data;
+  if (columnResizing) {
+    renderPendingAfterResize = true;
+    return;
+  }
   closeGithubLinkMenu(); // BM-163: カードを作り直すと、メニューのアンカー(GitHubボタン)が消えて位置が宙に浮くため先に閉じる
   suppressQuickTipScrollClose(); // BM-136: スクロール位置の書き戻しで右クリックTIPが閉じないようにする
 
@@ -4916,6 +5019,9 @@ function renderBoard(data) {
       </div>
       <div class="column-body" data-col-id="${col.id}"></div>
     `;
+
+    colEl.dataset.colId = col.id;
+    applyColumnWidth(colEl);
 
     const body = colEl.querySelector('.column-body');
     setupDropZone(body, col.id, col.match, laneKey);
@@ -5208,9 +5314,7 @@ function renderBoard(data) {
         laneBody.className = 'board-lane-body';
         const laneColumnsEl = document.createElement('div');
         laneColumnsEl.className = 'board-columns';
-        for (const col of visibleColumnsForBoard(data, laneKey)) {
-          laneColumnsEl.appendChild(buildBoardColumn(col, laneKey));
-        }
+        appendBoardColumns(laneColumnsEl, visibleColumnsForBoard(data, laneKey).map(col => buildBoardColumn(col, laneKey)));
         const laneDock = buildHiddenColumnDock(data, laneKey);
         if (laneDock) laneColumnsEl.appendChild(laneDock);
         laneBody.appendChild(laneColumnsEl);
@@ -5222,9 +5326,7 @@ function renderBoard(data) {
     const boardColumnsEl = document.createElement('div');
     boardColumnsEl.className = 'board-columns';
     boardEl.appendChild(boardColumnsEl);
-    for (const col of visibleColumnsForBoard(data, null)) {
-      boardColumnsEl.appendChild(buildBoardColumn(col, null));
-    }
+    appendBoardColumns(boardColumnsEl, visibleColumnsForBoard(data, null).map(col => buildBoardColumn(col, null)));
     const boardDock = buildHiddenColumnDock(data, null);
     if (boardDock) boardColumnsEl.appendChild(boardDock);
   }
