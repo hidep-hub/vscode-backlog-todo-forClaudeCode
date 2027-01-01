@@ -6,6 +6,7 @@
 // 完全一致の拒否・似た名前の確認(confirmSimilar)を求める。判定ロジックはtag-logic.js。
 
 let tagModalEl = null;
+let tagPanelEl = null; // 管理の中身。モーダルと設定画面の間で移動して共用する(BT-558)
 let tagManagerWorkspace = '';
 let tagManagerTags = [];
 let tagEditingId = null;
@@ -46,6 +47,64 @@ function tagChipHtml(tag) {
 }
 
 // --- モーダル ---
+/** 管理の中身(追加フォーム・一覧・説明)。1つだけ作り、表示先へ移動して使う。 */
+function getOrCreateTagPanel() {
+  if (tagPanelEl) return tagPanelEl;
+  tagPanelEl = document.createElement('div');
+  tagPanelEl.className = 'tag-manager';
+  tagPanelEl.innerHTML = `
+    <form class="tag-create-bar" id="tag-create-form" autocomplete="off">
+      <input type="text" id="tag-create-name" class="tag-input" placeholder="新しいタグ名（40文字まで）" maxlength="80" aria-label="新しいタグ名">
+      <button type="submit" class="tag-create-btn" id="tag-create-btn">＋ 追加</button>
+      <div class="tag-color-field" data-nocolor="1">
+        <div class="tag-swatches" role="group" aria-label="色見本">${tagLogic.buildSwatchesHtml('')}</div>
+        <label class="tag-custom-color" title="見本にない色を選ぶ">その他の色
+          <input type="color" id="tag-create-color" class="tag-color-input" value="#4a90d9" aria-label="その他の色">
+        </label>
+      </div>
+    </form>
+    <div class="tag-note" id="tag-create-note" role="status" aria-live="polite" hidden></div>
+    <div class="tag-modal-body" id="tag-modal-body"><div class="tag-empty">読み込み中...</div></div>
+    <div class="tag-modal-footer">
+      タグはワークスペースごとに管理します。似た名前のタグが増えないよう、追加時に近い名前を確認します。
+      タスクへの付与は既存のタグから選びます。
+    </div>
+  `;
+
+  const form = tagPanelEl.querySelector('#tag-create-form');
+  form.addEventListener('submit', (e) => { e.preventDefault(); submitTagCreate(false); });
+  // 設定画面では追加欄を使う間だけ色見本を出す。畳むのはclickの後(フォーカス移動で畳むと、押した先がずれる)
+  form.addEventListener('focusin', () => form.classList.add('is-editing'));
+  tagPanelEl.addEventListener('click', (e) => { if (!form.contains(e.target)) form.classList.remove('is-editing'); });
+  tagPanelEl.querySelector('#tag-create-name').addEventListener('input', scheduleSimilarHint);
+  // 色の選択(作成フォーム・編集行で共通): 見本クリック/カラーピッカー/「色なし」を .tag-color-field 単位で同期する
+  tagPanelEl.addEventListener('click', (e) => {
+    const swatch = e.target.closest('.tag-swatch');
+    if (!swatch) return;
+    const field = swatch.closest('.tag-color-field');
+    if (swatch.dataset.color === '') {
+      field.dataset.nocolor = '1';
+    } else {
+      field.querySelector('input[type="color"]').value = swatch.dataset.color;
+      field.dataset.nocolor = '0';
+    }
+    syncTagSwatches(field);
+  });
+  tagPanelEl.addEventListener('input', (e) => {
+    if (!e.target.matches('.tag-color-field input[type="color"]')) return;
+    const field = e.target.closest('.tag-color-field');
+    field.dataset.nocolor = '0';
+    syncTagSwatches(field);
+  });
+  tagPanelEl.querySelector('#tag-create-note').addEventListener('click', (e) => {
+    if (e.target.closest('.tag-note-force')) submitTagCreate(true);
+    if (e.target.closest('.tag-note-cancel')) clearTagNote();
+  });
+  tagPanelEl.querySelector('#tag-modal-body').addEventListener('click', onTagBodyClick);
+  setupTagRowDragAndDrop(tagPanelEl.querySelector('#tag-modal-body'));
+  return tagPanelEl;
+}
+
 function getOrCreateTagModal() {
   if (tagModalEl) return tagModalEl;
   tagModalEl = document.createElement('div');
@@ -60,23 +119,6 @@ function getOrCreateTagModal() {
         </label>
         <button type="button" class="tag-modal-close" id="tag-modal-close" title="閉じる">&times;</button>
       </div>
-      <form class="tag-create-bar" id="tag-create-form" autocomplete="off">
-        <input type="text" id="tag-create-name" class="tag-input" placeholder="新しいタグ名（40文字まで）" maxlength="80" aria-label="新しいタグ名">
-        <button type="submit" class="tag-create-btn" id="tag-create-btn">＋ 追加</button>
-        <div class="tag-color-field">
-          <div class="tag-swatches" role="group" aria-label="色見本">${tagLogic.buildSwatchesHtml('')}</div>
-          <label class="tag-custom-color" title="見本にない色を選ぶ">その他の色
-            <input type="color" id="tag-create-color" class="tag-color-input" value="#4a90d9" aria-label="その他の色">
-          </label>
-          <label class="tag-nocolor"><input type="checkbox" id="tag-create-nocolor" checked> 色なし</label>
-        </div>
-      </form>
-      <div class="tag-note" id="tag-create-note" role="status" aria-live="polite" hidden></div>
-      <div class="tag-modal-body" id="tag-modal-body"><div class="tag-empty">読み込み中...</div></div>
-      <div class="tag-modal-footer">
-        タグはワークスペースごとに管理します。似た名前のタグが増えないよう、追加時に近い名前を確認します。
-        タスクへの付与は既存のタグから選びます。
-      </div>
     </div>
   `;
   document.body.appendChild(tagModalEl);
@@ -90,38 +132,6 @@ function getOrCreateTagModal() {
     clearTagNote();
     loadTags();
   });
-  const form = tagModalEl.querySelector('#tag-create-form');
-  form.addEventListener('submit', (e) => { e.preventDefault(); submitTagCreate(false); });
-  tagModalEl.querySelector('#tag-create-name').addEventListener('input', scheduleSimilarHint);
-  // 色の選択(作成フォーム・編集行で共通): 見本クリック/カラーピッカー/「色なし」を .tag-color-field 単位で同期する
-  tagModalEl.addEventListener('click', (e) => {
-    const swatch = e.target.closest('.tag-swatch');
-    if (!swatch) return;
-    const field = swatch.closest('.tag-color-field');
-    const noColor = field.querySelector('.tag-nocolor input');
-    if (swatch.dataset.color === '') {
-      noColor.checked = true;
-    } else {
-      field.querySelector('input[type="color"]').value = swatch.dataset.color;
-      noColor.checked = false;
-    }
-    syncTagSwatches(field);
-  });
-  tagModalEl.addEventListener('input', (e) => {
-    if (!e.target.matches('.tag-color-field input[type="color"]')) return;
-    const field = e.target.closest('.tag-color-field');
-    field.querySelector('.tag-nocolor input').checked = false;
-    syncTagSwatches(field);
-  });
-  tagModalEl.addEventListener('change', (e) => {
-    if (e.target.matches('.tag-nocolor input')) syncTagSwatches(e.target.closest('.tag-color-field'));
-  });
-  tagModalEl.querySelector('#tag-create-note').addEventListener('click', (e) => {
-    if (e.target.closest('.tag-note-force')) submitTagCreate(true);
-    if (e.target.closest('.tag-note-cancel')) clearTagNote();
-  });
-  tagModalEl.querySelector('#tag-modal-body').addEventListener('click', onTagBodyClick);
-  setupTagRowDragAndDrop(tagModalEl.querySelector('#tag-modal-body'));
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (tagModalEl.classList.contains('modal-visible') && typeof isTopmostDialog === 'function' && isTopmostDialog(tagModalEl)) {
@@ -135,27 +145,56 @@ function getOrCreateTagModal() {
 
 /** 選択中の色(「色なし」なら空)に一致する見本だけを押下状態(aria-pressed)にする。 */
 function syncTagSwatches(field) {
-  const current = field.querySelector('.tag-nocolor input').checked
-    ? '' : field.querySelector('input[type="color"]').value.toLowerCase();
-  field.querySelectorAll('.tag-swatch').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.color === current)));
+  const current = field.dataset.nocolor === '1' ? '' : field.querySelector('input[type="color"]').value.toLowerCase();
+  let onSwatch = false;
+  field.querySelectorAll('.tag-swatch').forEach(b => {
+    const pressed = b.dataset.color === current;
+    onSwatch = onSwatch || pressed;
+    b.setAttribute('aria-pressed', String(pressed));
+  });
+  // 見本にない色を選んでいる時は、色の欄(■)に選択の枠を付ける
+  field.querySelector('input[type="color"]').classList.toggle('is-selected', !onSwatch);
 }
 
 function openTagModal(workspaceFile) {
   const modal = getOrCreateTagModal();
+  modal.querySelector('.tag-modal-content').appendChild(getOrCreateTagPanel());
   const options = tagWorkspaceOptions();
   const select = modal.querySelector('#tag-workspace-select');
   select.innerHTML = options.map(o => `<option value="${escapeHtml(o.file)}">${escapeHtml(workspaceLabel(o.name))}</option>`).join('');
   tagManagerWorkspace = options.some(o => o.file === workspaceFile) ? workspaceFile : tagDefaultWorkspace(options);
   select.value = tagManagerWorkspace;
+  resetTagPanel();
+  modal.classList.add('modal-visible');
+  loadTags();
+  tagPanelEl.querySelector('#tag-create-name').focus();
+}
+
+/** 表示し直すたびに、編集中の行・入力・注意書きを初期状態へ戻す。 */
+function resetTagPanel() {
   tagEditingId = null;
   tagMergingId = null;
   clearTagNote();
-  modal.querySelector('#tag-create-name').value = '';
-  modal.querySelector('#tag-create-nocolor').checked = true; // 色は毎回「色なし」から選び直す
-  syncTagSwatches(modal.querySelector('#tag-create-form .tag-color-field'));
-  modal.classList.add('modal-visible');
+  clearTimeout(tagSimilarTimer);
+  tagHintSeq += 1;
+  tagPanelEl.querySelector('#tag-create-name').value = '';
+  tagPanelEl.querySelector('#tag-create-form').classList.remove('is-editing');
+  tagPanelEl.querySelector('#tag-create-form .tag-color-field').dataset.nocolor = '1'; // 色は毎回「色なし」から選び直す
+  syncTagSwatches(tagPanelEl.querySelector('#tag-create-form .tag-color-field'));
+}
+
+/** 設定画面のワークスペースタブに、選択中ワークスペースのタグ管理を出す(BT-558)。空なら隠す。 */
+function renderSettingsTagManager(projectName) {
+  const section = document.getElementById('settings-tag-manager');
+  section.hidden = !projectName;
+  if (!projectName) return;
+  section.querySelector('.settings-manager-host').appendChild(getOrCreateTagPanel());
+  tagManagerWorkspace = tagWorkspaceForProject(projectName);
+  tagManagerTags = [];
+  document.getElementById('settings-tag-count').textContent = '';
+  resetTagPanel();
+  tagPanelEl.querySelector('#tag-modal-body').innerHTML = '<div class="tag-empty">読み込み中...</div>';
   loadTags();
-  modal.querySelector('#tag-create-name').focus();
 }
 
 function closeTagModal() {
@@ -170,13 +209,15 @@ function closeTagModal() {
 }
 
 async function loadTags() {
-  const body = tagModalEl.querySelector('#tag-modal-body');
+  const body = tagPanelEl.querySelector('#tag-modal-body');
   if (!tagManagerWorkspace) {
     body.innerHTML = '<div class="tag-empty">ワークスペースがありません。</div>';
     return;
   }
+  const workspace = tagManagerWorkspace;
   try {
-    const res = await tagFetchJson(`/api/tags?workspace=${encodeURIComponent(tagManagerWorkspace)}`);
+    const res = await tagFetchJson(`/api/tags?workspace=${encodeURIComponent(workspace)}`);
+    if (workspace !== tagManagerWorkspace) return;
     if (res.status !== 200) throw new Error(res.body.error || `HTTP ${res.status}`);
     tagManagerTags = res.body.tags || [];
     renderTags();
@@ -186,7 +227,9 @@ async function loadTags() {
 }
 
 function renderTags() {
-  const body = tagModalEl.querySelector('#tag-modal-body');
+  const body = tagPanelEl.querySelector('#tag-modal-body');
+  const badge = document.getElementById('settings-tag-count'); // 設定画面の折りたたみ見出しの件数(BT-558)
+  if (badge) badge.textContent = `${tagManagerTags.length}件`;
   if (tagManagerTags.length === 0) {
     body.innerHTML = '<div class="tag-empty">このワークスペースにはまだタグがありません。上の入力欄から追加できます。</div>';
     return;
@@ -212,6 +255,8 @@ function renderTags() {
   if (tagEditingId) {
     const input = body.querySelector('.tag-edit-name');
     if (input) input.focus();
+    const field = body.querySelector('.tag-edit-row .tag-color-field');
+    if (field) syncTagSwatches(field);
   }
 }
 
@@ -222,12 +267,11 @@ function renderEditRow(tag) {
         <input type="text" class="tag-input tag-edit-name" value="${escapeHtml(tag.name)}" maxlength="80" aria-label="タグ名">
         <button type="button" class="tag-action-btn tag-primary" data-action="save">保存</button>
         <button type="button" class="tag-action-btn" data-action="cancel-edit">キャンセル</button>
-        <div class="tag-color-field">
+        <div class="tag-color-field" data-nocolor="${tag.color ? '0' : '1'}">
           <div class="tag-swatches" role="group" aria-label="色見本">${tagLogic.buildSwatchesHtml(tag.color)}</div>
           <label class="tag-custom-color" title="見本にない色を選ぶ">その他の色
             <input type="color" class="tag-color-input tag-edit-color" value="${escapeHtml(tag.color || '#4a90d9')}" aria-label="その他の色">
           </label>
-          <label class="tag-nocolor"><input type="checkbox" class="tag-edit-nocolor"${tag.color ? '' : ' checked'}> 色なし</label>
         </div>
       </div>
       <div class="tag-row-error" role="alert" hidden></div>
@@ -352,7 +396,7 @@ async function onTagBodyClick(e) {
 
 async function saveTagEdit(tag, rowEl) {
   const name = rowEl.querySelector('.tag-edit-name').value;
-  const noColor = rowEl.querySelector('.tag-edit-nocolor').checked;
+  const noColor = rowEl.querySelector('.tag-color-field').dataset.nocolor === '1';
   const color = noColor ? null : rowEl.querySelector('.tag-edit-color').value;
   const clash = tagLogic.findExactTag(tagManagerTags, name, tag.id);
   if (clash) { showRowError(rowEl, `同じ名前のタグが既にあります: ${clash.name}`); return; }
@@ -382,15 +426,15 @@ async function doTagDelete(tag) {
 
 // --- 作成 ---
 function setTagNote(html, kind) {
-  const note = tagModalEl.querySelector('#tag-create-note');
+  const note = tagPanelEl.querySelector('#tag-create-note');
   note.className = `tag-note tag-note-${kind}`;
   note.innerHTML = html;
   note.hidden = false;
 }
 
 function clearTagNote() {
-  if (!tagModalEl) return;
-  const note = tagModalEl.querySelector('#tag-create-note');
+  if (!tagPanelEl) return;
+  const note = tagPanelEl.querySelector('#tag-create-note');
   note.hidden = true;
   note.innerHTML = '';
 }
@@ -399,7 +443,7 @@ function clearTagNote() {
 function scheduleSimilarHint() {
   clearTimeout(tagSimilarTimer);
   const seq = ++tagHintSeq;
-  const name = tagModalEl.querySelector('#tag-create-name').value;
+  const name = tagPanelEl.querySelector('#tag-create-name').value;
   if (!tagLogic.cleanTagName(name)) { clearTagNote(); return; }
   tagSimilarTimer = setTimeout(async () => {
     if (seq !== tagHintSeq) return;
@@ -421,9 +465,9 @@ function scheduleSimilarHint() {
 async function submitTagCreate(confirmSimilar) {
   clearTimeout(tagSimilarTimer);
   tagHintSeq += 1; // 送信後に遅れて届くヒントが、確認ボタン付きの警告を消さないようにする
-  const nameEl = tagModalEl.querySelector('#tag-create-name');
-  const noColor = tagModalEl.querySelector('#tag-create-nocolor').checked;
-  const color = noColor ? null : tagModalEl.querySelector('#tag-create-color').value;
+  const nameEl = tagPanelEl.querySelector('#tag-create-name');
+  const noColor = tagPanelEl.querySelector('#tag-create-form .tag-color-field').dataset.nocolor === '1';
+  const color = noColor ? null : tagPanelEl.querySelector('#tag-create-color').value;
   const name = nameEl.value;
   if (!tagLogic.cleanTagName(name)) { setTagNote('タグ名を入力してください', 'error'); return; }
   const res = await tagPost('/api/create-tag', { workspace: tagManagerWorkspace, name, color, confirmSimilar });
@@ -472,6 +516,7 @@ function closeTagPicker() {
 // BM-085: ボタンの右端に揃えて開く(ヘッダー右寄りのボタンでも、画面外に大きく離れた位置に
 // 出てしまわないようにする。画面が狭くてそれでも収まらない時だけ左に詰める)。
 function positionTagPicker(el, anchor) {
+  if (!anchor.isConnected) return; // 描き直しで消えたボタンは座標が0になるため、今の位置を保つ
   const rect = anchor.getBoundingClientRect();
   const width = el.offsetWidth;
   const height = el.offsetHeight;
@@ -504,6 +549,11 @@ async function openTagPicker(ctx) {
   tagPickerEl = el;
   tagPickerCtx = { ...ctx, tags: [] };
   positionTagPicker(el, ctx.anchor);
+  const currentAnchor = () => {
+    if (!ctx.anchor.isConnected && ctx.reanchor) ctx.anchor = ctx.reanchor() || ctx.anchor;
+    if (tagPickerCtx) tagPickerCtx.anchor = ctx.anchor;
+    return ctx.anchor;
+  };
 
   const listEl = el.querySelector('.tag-picker-list');
   const searchEl = el.querySelector('.tag-picker-search');
@@ -522,7 +572,7 @@ async function openTagPicker(ctx) {
       }).join('');
       listEl.querySelectorAll('input[data-indeterminate]').forEach(box => { box.indeterminate = true; });
     }
-    positionTagPicker(el, ctx.anchor);
+    positionTagPicker(el, currentAnchor());
   };
   searchEl.addEventListener('input', renderList);
   listEl.addEventListener('change', async (e) => {
@@ -607,6 +657,7 @@ document.addEventListener('click', async (e) => {
     const selectedIds = new Set(tagIdsFromList(listEl));
     openTagPicker({
       anchor: addBtn,
+      reanchor: () => document.querySelector(`.detail-tag-list[data-task-id="${taskId}"] .detail-tag-add-btn`),
       workspace: listEl.dataset.workspace,
       selectedIds,
       onToggle: async (tag, checked) => {
