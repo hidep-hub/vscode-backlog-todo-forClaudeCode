@@ -29,6 +29,7 @@ const importStatus = require('./db/import-status');
 // GitHub Issue⇔Backlogタスクの紐付けを示す固定ラベル(BT-143)
 const { BACKLOG_LINK_LABEL } = importStatus;
 const { createItsLinkApi } = require('./its-link-api');
+const { createExternalCloseApi } = require('./external-close-api');
 const { createRulesApi } = require('./rules-sync-api');
 const { createRecentCommitsApi } = require('./recent-commits-api');
 const { buildWorkspaceRepoMap, normalizeRepoOriginUrl } = require('./workspace-repo');
@@ -660,6 +661,18 @@ function syncCompletionToGithub(prefix, task, commitHashes, plan = { shared: fal
   finished.catch(e => console.error(`[github-sync] Failed to sync completion for ${task.display_id}:`, e.message));
 }
 
+/** BT-502: Issueがclose済みなら何もしない。確認できない時は従来どおり同期する。 */
+function syncUnlessClosed(prefix, task, sync) {
+  const creds = readGithubCredentials()[prefix];
+  if (!creds || !creds.repoUrl || !creds.token) return;
+  githubClient.issues.get(creds.repoUrl, creds.token, task.github_issue_number)
+    .then((issue) => { if (!issue || issue.state !== 'closed') sync(); })
+    .catch((e) => {
+      console.error(`[github-sync] Failed to check issue state for ${task.display_id}:`, e.message);
+      sync();
+    });
+}
+
 const BACKLOG_FOOTER_SEPARATOR = '---';
 
 /**
@@ -956,6 +969,21 @@ const handleItsLinkApi = createItsLinkApi({
   onChange: () => broadcastUpdate(),
 });
 
+// BT-502: 外部でclose済みのタスクの確認(ワークスペースごとに有効化)
+const handleExternalCloseApi = createExternalCloseApi({
+  config,
+  credentialsPath: ITS_CREDENTIALS_PATH,
+  getDb: () => getDb(BACKLOG_DIR),
+  tasksRepo,
+  readRequestBody,
+  readGithubCredentials,
+  saveEnabled: (project, enabled) => {
+    fs.copyFileSync(CONFIG_PATH, `${CONFIG_PATH}.bak`);
+    project.externalCloseCheck = enabled;
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n', 'utf8');
+  },
+});
+
 function serveStatic(req, res) {
   console.log(`[http] ${req.method} ${req.url}`);
 
@@ -1162,6 +1190,7 @@ function serveStatic(req, res) {
 
   // API: 外部ITS(現時点ではRedmineのみ)の個別タスクへの紐づけ(BM-126)
   if (handleItsLinkApi(req, res)) return;
+  if (handleExternalCloseApi(req, res)) return;
 
   // API: エージェント運用ルールの同期状況の確認・同期(BT-439)
   if (handleRulesApi(req, res)) return;
@@ -1448,7 +1477,7 @@ function serveStatic(req, res) {
   // 受け取る。isChildパラメータは廃止(BT-187)。完了時の自動処理(BT-179で移植):
   // pin/running解除、コミットハッシュ紐付け、GitHub連携完了時同期(旧BT-119相当)
   if (req.url === '/api/update-status' && req.method === 'POST') {
-    readRequestBody(req).then(({ taskId, newStatus, actor }) => {
+    readRequestBody(req).then(({ taskId, newStatus, actor, skipCommentIfClosed }) => {
       if (!taskId || !newStatus) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'taskId and newStatus are required' }));
@@ -1487,7 +1516,10 @@ function serveStatic(req, res) {
       if (isCompleting && existing.github_issue_number && project) {
         // updateStatus済み(自身はdone)の状態で、同じissueを共有する他タスクの完了状況からcloseするか決める(BM-158)
         const plan = tasksRepo.planGithubCompletionSync(db, existing);
-        syncCompletionToGithub(project.prefix, existing, commitHashes, plan);
+        const sync = () => syncCompletionToGithub(project.prefix, existing, commitHashes, plan);
+        // BT-502: 外部でclose済みと分かって完了にする時は、closeされたIssueへ完了コメントを重ねない
+        if (skipCommentIfClosed === true) syncUnlessClosed(project.prefix, existing, sync);
+        else sync();
       }
     }).catch(e => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });

@@ -764,6 +764,7 @@ function onSettingsWorkspaceChanged() {
   loadGithubSettingsForSelectedProject();
   loadRedmineSettingsForSelectedProject();
   loadGitlabSettingsForSelectedProject();
+  externalCloseLoadSetting(settingsGithubPrefix()); // BT-502
   populateColumnVisibility();
   if (typeof renderSettingsTagManager === 'function') renderSettingsTagManager(settingsWorkspace); // BT-558
 }
@@ -1361,6 +1362,7 @@ function showImportWarnings(warnings) {
 
 // カード(または子の行)にNEWマークを付ける。DONEのタスクには出さない(BT-541)
 function decorateImportedCard(el, task) {
+  if (typeof externalCloseDecorate === 'function') externalCloseDecorate(el, task); // BT-502
   const taskId = task.id;
   if (task.statusCode === 'done' || !isNewImport(taskId)) return;
   const title = el.querySelector('.card-title, .list-child-title');
@@ -4884,6 +4886,7 @@ function renderBoard(data) {
     return;
   }
   closeGithubLinkMenu(); // BM-163: カードを作り直すと、メニューのアンカー(GitHubボタン)が消えて位置が宙に浮くため先に閉じる
+  if (typeof externalCloseOnBoard === 'function') externalCloseOnBoard(data.scope); // BT-502
   suppressQuickTipScrollClose(); // BM-136: スクロール位置の書き戻しで右クリックTIPが閉じないようにする
 
   // BM-078: ピン留め等でWebSocket再描画が入ると列が丸ごと作り直されるため、
@@ -7292,6 +7295,8 @@ async function updateStatus(taskId, newStatus) {
     if (!resp.ok) {
       const err = await resp.json();
       console.error('[dnd] Update failed:', err.error);
+    } else {
+      externalCloseOnStart(taskId, newStatus); // BT-502
     }
   } catch (e) {
     console.error('[dnd] Network error:', e);
@@ -7787,6 +7792,7 @@ async function planChangeGanttStatus(taskId, newStatus) {
     const err = await resp.json().catch(() => ({}));
     throw new Error(err.error || `HTTP ${resp.status}`);
   }
+  externalCloseOnStart(taskId, newStatus); // BT-502
   // WS更新が届くまでの間に表示が元へ戻らないよう、手元のデータにも先に反映する
   const apply = (item) => { if (item.id === taskId) item.statusCode = newStatus; };
   for (const item of planCollectItems()) {
@@ -9393,6 +9399,7 @@ function enterEditMode(item, body, isArchivedSingle, renderFn) {
           return;
         }
         savedStatus = statusInput.value; // 以降の失敗で再保存する時は、DONE済みとして扱う
+        externalCloseOnStart(item.id, savedStatus); // BT-502
       }
       if (completedAtAfterStatus) {
         const completedResp = await fetch('/api/update-task', {
