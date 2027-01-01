@@ -720,7 +720,7 @@ body.gantt-dragging, body.gantt-dragging * { cursor: grabbing !important; user-s
   bottom: 0;
   right: 0;
   width: 7px;
-  cursor: col-resize;
+  cursor: var(--cursor-col-resize);
   z-index: 8;
   border-right: 2px solid color-mix(in srgb, var(--text-muted) 55%, transparent); /* 常に見える境界線 */
   box-sizing: border-box;
@@ -730,7 +730,7 @@ body.gantt-dragging, body.gantt-dragging * { cursor: grabbing !important; user-s
   background: color-mix(in srgb, var(--accent) 30%, transparent);
   border-right-color: var(--accent);
 }
-body.gantt-resizing, body.gantt-resizing * { cursor: col-resize !important; user-select: none; }
+body.gantt-resizing, body.gantt-resizing * { cursor: var(--cursor-col-resize) !important; user-select: none; }
 
 .gantt-due-input, .gantt-due-text {
   flex: none;
