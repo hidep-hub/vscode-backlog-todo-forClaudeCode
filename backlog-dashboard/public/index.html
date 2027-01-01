@@ -224,8 +224,22 @@
       <!-- BT-548: AI・ユーザーのアバター差し替え -->
       <div class="settings-tab-panel" id="settings-tab-avatar" role="tabpanel" hidden>
         <p class="column-order-hint">実行中の表示・コメント・履歴で使う画像です。すべてのワークスペースに適用されます。</p>
-        <div class="settings-group">
-          <label class="settings-check"><input type="checkbox" id="settings-card-avatar"> ボードのカードに担当アバターを表示する</label>
+        <div class="settings-group avatar-display">
+          <label>担当アバターを表示する表示形式</label>
+          <div class="avatar-views">
+            <div class="avatar-view">
+              <label class="settings-check"><input type="checkbox" data-avatar-view="card"> カード</label>
+              <div class="avatar-samples avatar-samples-card" data-avatar-sample="card" aria-hidden="true"></div>
+            </div>
+            <div class="avatar-view">
+              <label class="settings-check"><input type="checkbox" data-avatar-view="mini"> ミニカード</label>
+              <div class="avatar-samples avatar-samples-mini" data-avatar-sample="mini" aria-hidden="true"></div>
+            </div>
+            <div class="avatar-view">
+              <label class="settings-check"><input type="checkbox" data-avatar-view="list"> リスト</label>
+              <div class="avatar-samples avatar-samples-list" data-avatar-sample="list" aria-hidden="true"></div>
+            </div>
+          </div>
           <label class="settings-check"><input type="checkbox" id="settings-card-avatar-hide-own"> 自分で作って自分で対応したタスクには表示しない</label>
           <p class="column-order-hint">担当は最後に実行した人です。一度も実行していないタスクは作成者になります（この端末のブラウザに保存）。</p>
         </div>

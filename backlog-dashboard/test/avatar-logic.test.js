@@ -49,3 +49,9 @@ test('BT-549: 実行中はコメント行に日時と実行中を出し、コメ
   assert.ok(html.includes('01/02 12:04') && html.includes('>実行中<'));
   assert.ok(html.includes('前のコメント') && html.includes('comment-avatar-codex'));
 });
+
+test('BT-563: 表示形式ごとの設定。以前の全体オフは3形式へ引き継ぐ', () => {
+  assert.deepEqual(logic.cardAvatarOptions({}), { card: true, mini: true, list: true, hideOwn: false });
+  assert.deepEqual(logic.cardAvatarOptions({ cardAvatar: false }), { card: false, mini: false, list: false, hideOwn: false });
+  assert.deepEqual(logic.cardAvatarOptions({ cardAvatarViews: { mini: false }, cardAvatarHideOwn: true }), { card: true, mini: false, list: true, hideOwn: true });
+});

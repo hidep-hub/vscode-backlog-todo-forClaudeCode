@@ -86,5 +86,13 @@
     return t ? { since: t.runningSince, agentId: t.agentId || 'user' } : null;
   }
 
-  return { AGENT_IDS, MAX_ZOOM, setCustomAvatars, agentMeta, minZoom, computePlacement, creatorAgent, cardAgent, cardAvatarAgent, runningInfo };
+  /** 表示形式ごとの表示設定。BT-563より前の全体オン・オフ(cardAvatar)は3形式へ引き継ぐ。 */
+  function cardAvatarOptions(settings) {
+    const views = settings.cardAvatarViews || {};
+    const fallback = settings.cardAvatar !== false;
+    const pick = (key) => (typeof views[key] === 'boolean' ? views[key] : fallback);
+    return { card: pick('card'), mini: pick('mini'), list: pick('list'), hideOwn: settings.cardAvatarHideOwn === true };
+  }
+
+  return { cardAvatarOptions, AGENT_IDS, MAX_ZOOM, setCustomAvatars, agentMeta, minZoom, computePlacement, creatorAgent, cardAgent, cardAvatarAgent, runningInfo };
 });
