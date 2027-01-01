@@ -144,6 +144,8 @@
         <label for="settings-workspace">Workspace</label>
         <select id="settings-workspace"></select>
       </div>
+      <!-- BT-558: 見出し・タブ・ワークスペース選択は固定し、ここから下だけスクロールする -->
+      <div class="settings-scroll">
       <div class="settings-workspace-create" id="settings-workspace-create" hidden>
         <div class="settings-group">
           <label>ベースフォルダ（固定）</label>
@@ -165,14 +167,19 @@
       </div>
       <div class="settings-columns" id="settings-columns">
         <div class="settings-column settings-column-theme">
-          <div class="settings-group workspace-theme-settings" id="settings-workspace-theme" hidden>
-            <label id="settings-workspace-theme-label">Workspace Theme</label>
+          <details class="settings-group workspace-theme-settings settings-integration" id="settings-workspace-theme" hidden>
+            <summary class="settings-integration-summary"><span class="settings-brand-label" id="settings-workspace-theme-label">Workspace Theme</span><span class="settings-integration-badge" id="settings-theme-badge"></span></summary>
             <p class="settings-theme-hint">プリセットまたはカスタム色を選ぶと、その場でプレビューされます。「保存」を押すとこのワークスペースに適用されます。</p>
             <div class="theme-preset-grid" id="theme-preset-grid"></div>
             <div class="settings-theme-footer">
               <button id="settings-workspace-theme-save">保存</button>
             </div>
-          </div>
+          </details>
+          <!-- BT-558: 中身は tags.js が差し込む -->
+          <details class="settings-group settings-manager settings-integration" id="settings-tag-manager" hidden>
+            <summary class="settings-integration-summary"><span class="settings-brand-label">タグ管理</span><span class="settings-integration-badge" id="settings-tag-count"></span></summary>
+            <div class="settings-manager-host"></div>
+          </details>
         </div>
         <div class="settings-column settings-column-github">
           <div class="settings-group settings-column-visibility-group" id="settings-column-visibility-group">
@@ -218,6 +225,7 @@
             </div>
           </details>
         </div>
+      </div>
       </div>
       </div>
       <!-- BT-428: 全体設定タブ -->
@@ -315,6 +323,13 @@
               <span id="settings-column-order-status"></span>
               <button id="settings-column-order-save" disabled>列順を保存</button>
             </div>
+          </div>
+        </div>
+        <!-- BT-558: 中身は categories.js が差し込む -->
+        <div class="settings-column settings-column-manager">
+          <div class="settings-group settings-manager" id="settings-category-manager">
+            <label>カテゴリ管理</label>
+            <div class="settings-manager-host"></div>
           </div>
         </div>
       </div>

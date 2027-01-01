@@ -552,11 +552,13 @@ function selectTheme(selection) {
   const workspace = activeWorkspace();
   if (selection === 'home') {
     openSettingsPanel(HOME_VALUE);
+    workspaceThemeSettingsEl.open = true; // テーマを設定しに来たので開く(BT-558)
     return;
   }
   if (selection === 'workspace') {
     if (!workspace) return;
     openSettingsPanel(workspace);
+    workspaceThemeSettingsEl.open = true;
     return;
   }
   settings.theme = selection;
@@ -578,6 +580,8 @@ function renderWorkspaceThemeSettings(settings, workspace) {
     workspaceThemeDraft = { workspace, theme: { ...(saved || {}) } };
   }
   const draft = workspaceThemeDraft.theme;
+  document.getElementById('settings-theme-badge').textContent =
+    THEME_PRESETS[draft.preset]?.label || (draft.custom ? 'カスタム' : '未設定');
   themePresetGridEl.innerHTML = Object.entries(THEME_PRESETS).map(([name, preset]) => `
     <button type="button" class="theme-preset${draft.preset === name ? ' is-selected' : ''}" data-preset="${name}" style="--preset-accent:${preset.accent}">
       <span class="theme-preset-swatch"></span>${preset.label}
@@ -653,6 +657,7 @@ function setSettingsTab(tab) {
   }
   if (active === 'global') populateGlobalSettings();
   else populateColumnVisibility();
+  if (active === 'global' && typeof renderSettingsCategoryManager === 'function') renderSettingsCategoryManager(); // BT-558
   if (active === 'avatar') { renderAvatarSettings(); populateCardAvatarSettings(); } // BT-548 / BT-549
 }
 
@@ -660,9 +665,17 @@ document.querySelectorAll('.settings-tab').forEach(btn => {
   btn.addEventListener('click', () => setSettingsTab(btn.dataset.tab));
 });
 
+// BT-558: テーマとタグ管理の折りたたみ。初期状態は閉じ、利用者が開閉した状態を記憶する
+const SETTINGS_COLLAPSIBLES = ['settings-workspace-theme', 'settings-tag-manager'].map(id => document.getElementById(id));
+for (const el of SETTINGS_COLLAPSIBLES) {
+  // clickは開閉が切り替わる前に届くため、反転した値を保存する(キー操作でもclickが届く)
+  el.querySelector('summary').addEventListener('click', () => localStorage.setItem(`settingsOpen:${el.id}`, el.open ? '0' : '1'));
+}
+
 // BT-362: 設定パネルを開く。workspaceを渡すとその選択状態で、省略時は現在開いているワークスペース（なければ未選択）で開く
 // BT-428: tabで開くタブを指定する（省略時はワークスペースタブ）
 function openSettingsPanel(workspace = viewMode === 'home' ? HOME_VALUE : activeWorkspace(), tab = 'workspace') {
+  for (const el of SETTINGS_COLLAPSIBLES) el.open = localStorage.getItem(`settingsOpen:${el.id}`) === '1';
   workspaceThemeDraft = null;
   settingsOverlay.classList.add('settings-visible');
   populateSettingsWorkspaceSelect(workspace);
@@ -752,6 +765,7 @@ function onSettingsWorkspaceChanged() {
   loadRedmineSettingsForSelectedProject();
   loadGitlabSettingsForSelectedProject();
   populateColumnVisibility();
+  if (typeof renderSettingsTagManager === 'function') renderSettingsTagManager(settingsWorkspace); // BT-558
 }
 
 // --- ワークスペース新規作成 (BT-360) ---

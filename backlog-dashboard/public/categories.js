@@ -9,6 +9,7 @@
 // 完全一致の拒否・似た名前の確認(confirmSimilar)を求める。判定ロジックはcategory-logic.js。
 
 let categoryModalEl = null;
+let categoryPanelEl = null; // 管理の中身。モーダルと設定画面の間で移動して共用する(BT-558)
 let categoryManagerCategories = [];
 let categoryEditingId = null;
 let categoryMergingId = null;
@@ -35,6 +36,63 @@ function categoryChipHtml(category) {
 }
 
 // --- モーダル ---
+/** 管理の中身(追加フォーム・一覧・説明)。1つだけ作り、表示先へ移動して使う。 */
+function getOrCreateCategoryPanel() {
+  if (categoryPanelEl) return categoryPanelEl;
+  categoryPanelEl = document.createElement('div');
+  categoryPanelEl.className = 'tag-manager';
+  categoryPanelEl.innerHTML = `
+    <form class="tag-create-bar" id="category-create-form" autocomplete="off">
+      <input type="text" id="category-create-name" class="tag-input" placeholder="新しいカテゴリ名（40文字まで）" maxlength="80" aria-label="新しいカテゴリ名">
+      <button type="submit" class="tag-create-btn" id="category-create-btn">＋ 追加</button>
+      <div class="tag-color-field" data-nocolor="1">
+        <div class="tag-swatches" role="group" aria-label="色見本">${categoryLogic.buildSwatchesHtml('')}</div>
+        <label class="tag-custom-color" title="見本にない色を選ぶ">その他の色
+          <input type="color" id="category-create-color" class="tag-color-input" value="#4a90d9" aria-label="その他の色">
+        </label>
+      </div>
+    </form>
+    <div class="tag-note" id="category-create-note" role="status" aria-live="polite" hidden></div>
+    <div class="tag-modal-body" id="category-modal-body"><div class="tag-empty">読み込み中...</div></div>
+    <div class="tag-modal-footer">
+      カテゴリはシステム全体で一意に管理し、タスクには1つだけ設定できます。似た名前のカテゴリが増えないよう、追加時に近い名前を確認します。
+    </div>
+  `;
+
+  const form = categoryPanelEl.querySelector('#category-create-form');
+  form.addEventListener('submit', (e) => { e.preventDefault(); submitCategoryCreate(false); });
+  // 設定画面では追加欄を使う間だけ色見本を出す。畳むのはclickの後(フォーカス移動で畳むと、押した先がずれる)
+  form.addEventListener('focusin', () => form.classList.add('is-editing'));
+  categoryPanelEl.addEventListener('click', (e) => { if (!form.contains(e.target)) form.classList.remove('is-editing'); });
+  categoryPanelEl.querySelector('#category-create-name').addEventListener('input', scheduleCategorySimilarHint);
+  // 色の選択(作成フォーム・編集行で共通): 見本クリック/カラーピッカー/「色なし」を .tag-color-field 単位で同期する
+  categoryPanelEl.addEventListener('click', (e) => {
+    const swatch = e.target.closest('.tag-swatch');
+    if (!swatch) return;
+    const field = swatch.closest('.tag-color-field');
+    if (swatch.dataset.color === '') {
+      field.dataset.nocolor = '1';
+    } else {
+      field.querySelector('input[type="color"]').value = swatch.dataset.color;
+      field.dataset.nocolor = '0';
+    }
+    syncCategorySwatches(field);
+  });
+  categoryPanelEl.addEventListener('input', (e) => {
+    if (!e.target.matches('.tag-color-field input[type="color"]')) return;
+    const field = e.target.closest('.tag-color-field');
+    field.dataset.nocolor = '0';
+    syncCategorySwatches(field);
+  });
+  categoryPanelEl.querySelector('#category-create-note').addEventListener('click', (e) => {
+    if (e.target.closest('.tag-note-force')) submitCategoryCreate(true);
+    if (e.target.closest('.tag-note-cancel')) clearCategoryNote();
+  });
+  categoryPanelEl.querySelector('#category-modal-body').addEventListener('click', onCategoryBodyClick);
+  setupCategoryRowDragAndDrop(categoryPanelEl.querySelector('#category-modal-body'));
+  return categoryPanelEl;
+}
+
 function getOrCreateCategoryModal() {
   if (categoryModalEl) return categoryModalEl;
   categoryModalEl = document.createElement('div');
@@ -46,60 +104,12 @@ function getOrCreateCategoryModal() {
         <h3 id="category-modal-title"><span class="material-icon icon-stacks"></span> カテゴリ管理</h3>
         <button type="button" class="tag-modal-close" id="category-modal-close" title="閉じる">&times;</button>
       </div>
-      <form class="tag-create-bar" id="category-create-form" autocomplete="off">
-        <input type="text" id="category-create-name" class="tag-input" placeholder="新しいカテゴリ名（40文字まで）" maxlength="80" aria-label="新しいカテゴリ名">
-        <button type="submit" class="tag-create-btn" id="category-create-btn">＋ 追加</button>
-        <div class="tag-color-field">
-          <div class="tag-swatches" role="group" aria-label="色見本">${categoryLogic.buildSwatchesHtml('')}</div>
-          <label class="tag-custom-color" title="見本にない色を選ぶ">その他の色
-            <input type="color" id="category-create-color" class="tag-color-input" value="#4a90d9" aria-label="その他の色">
-          </label>
-          <label class="tag-nocolor"><input type="checkbox" id="category-create-nocolor" checked> 色なし</label>
-        </div>
-      </form>
-      <div class="tag-note" id="category-create-note" role="status" aria-live="polite" hidden></div>
-      <div class="tag-modal-body" id="category-modal-body"><div class="tag-empty">読み込み中...</div></div>
-      <div class="tag-modal-footer">
-        カテゴリはシステム全体で一意に管理し、タスクには1つだけ設定できます。似た名前のカテゴリが増えないよう、追加時に近い名前を確認します。
-      </div>
     </div>
   `;
   document.body.appendChild(categoryModalEl);
 
   categoryModalEl.addEventListener('click', (e) => { if (e.target === categoryModalEl) closeCategoryModal(); });
   categoryModalEl.querySelector('#category-modal-close').addEventListener('click', closeCategoryModal);
-  const form = categoryModalEl.querySelector('#category-create-form');
-  form.addEventListener('submit', (e) => { e.preventDefault(); submitCategoryCreate(false); });
-  categoryModalEl.querySelector('#category-create-name').addEventListener('input', scheduleCategorySimilarHint);
-  // 色の選択(作成フォーム・編集行で共通): 見本クリック/カラーピッカー/「色なし」を .tag-color-field 単位で同期する
-  categoryModalEl.addEventListener('click', (e) => {
-    const swatch = e.target.closest('.tag-swatch');
-    if (!swatch) return;
-    const field = swatch.closest('.tag-color-field');
-    const noColor = field.querySelector('.tag-nocolor input');
-    if (swatch.dataset.color === '') {
-      noColor.checked = true;
-    } else {
-      field.querySelector('input[type="color"]').value = swatch.dataset.color;
-      noColor.checked = false;
-    }
-    syncCategorySwatches(field);
-  });
-  categoryModalEl.addEventListener('input', (e) => {
-    if (!e.target.matches('.tag-color-field input[type="color"]')) return;
-    const field = e.target.closest('.tag-color-field');
-    field.querySelector('.tag-nocolor input').checked = false;
-    syncCategorySwatches(field);
-  });
-  categoryModalEl.addEventListener('change', (e) => {
-    if (e.target.matches('.tag-nocolor input')) syncCategorySwatches(e.target.closest('.tag-color-field'));
-  });
-  categoryModalEl.querySelector('#category-create-note').addEventListener('click', (e) => {
-    if (e.target.closest('.tag-note-force')) submitCategoryCreate(true);
-    if (e.target.closest('.tag-note-cancel')) clearCategoryNote();
-  });
-  categoryModalEl.querySelector('#category-modal-body').addEventListener('click', onCategoryBodyClick);
-  setupCategoryRowDragAndDrop(categoryModalEl.querySelector('#category-modal-body'));
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (categoryModalEl.classList.contains('modal-visible') && typeof isTopmostDialog === 'function' && isTopmostDialog(categoryModalEl)) {
@@ -113,22 +123,44 @@ function getOrCreateCategoryModal() {
 
 /** 選択中の色(「色なし」なら空)に一致する見本だけを押下状態(aria-pressed)にする。tags.jsのsyncTagSwatchesと同じ。 */
 function syncCategorySwatches(field) {
-  const current = field.querySelector('.tag-nocolor input').checked
-    ? '' : field.querySelector('input[type="color"]').value.toLowerCase();
-  field.querySelectorAll('.tag-swatch').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.color === current)));
+  const current = field.dataset.nocolor === '1' ? '' : field.querySelector('input[type="color"]').value.toLowerCase();
+  let onSwatch = false;
+  field.querySelectorAll('.tag-swatch').forEach(b => {
+    const pressed = b.dataset.color === current;
+    onSwatch = onSwatch || pressed;
+    b.setAttribute('aria-pressed', String(pressed));
+  });
+  // 見本にない色を選んでいる時は、色の欄(■)に選択の枠を付ける
+  field.querySelector('input[type="color"]').classList.toggle('is-selected', !onSwatch);
 }
 
 function openCategoryModal() {
   const modal = getOrCreateCategoryModal();
+  modal.querySelector('.tag-modal-content').appendChild(getOrCreateCategoryPanel());
+  resetCategoryPanel();
+  modal.classList.add('modal-visible');
+  loadCategories();
+  categoryPanelEl.querySelector('#category-create-name').focus();
+}
+
+/** 表示し直すたびに、編集中の行・入力・注意書きを初期状態へ戻す。 */
+function resetCategoryPanel() {
   categoryEditingId = null;
   categoryMergingId = null;
   clearCategoryNote();
-  modal.querySelector('#category-create-name').value = '';
-  modal.querySelector('#category-create-nocolor').checked = true; // 色は毎回「色なし」から選び直す
-  syncCategorySwatches(modal.querySelector('#category-create-form .tag-color-field'));
-  modal.classList.add('modal-visible');
+  clearTimeout(categorySimilarTimer);
+  categoryHintSeq += 1;
+  categoryPanelEl.querySelector('#category-create-name').value = '';
+  categoryPanelEl.querySelector('#category-create-form').classList.remove('is-editing');
+  categoryPanelEl.querySelector('#category-create-form .tag-color-field').dataset.nocolor = '1'; // 色は毎回「色なし」から選び直す
+  syncCategorySwatches(categoryPanelEl.querySelector('#category-create-form .tag-color-field'));
+}
+
+/** 設定画面の全体設定タブに、カテゴリ管理を出す(BT-558)。 */
+function renderSettingsCategoryManager() {
+  document.querySelector('#settings-category-manager .settings-manager-host').appendChild(getOrCreateCategoryPanel());
+  resetCategoryPanel();
   loadCategories();
-  modal.querySelector('#category-create-name').focus();
 }
 
 function closeCategoryModal() {
@@ -140,7 +172,7 @@ function closeCategoryModal() {
 }
 
 async function loadCategories() {
-  const body = categoryModalEl.querySelector('#category-modal-body');
+  const body = categoryPanelEl.querySelector('#category-modal-body');
   try {
     const res = await categoryFetchJson('/api/categories');
     if (res.status !== 200) throw new Error(res.body.error || `HTTP ${res.status}`);
@@ -152,7 +184,7 @@ async function loadCategories() {
 }
 
 function renderCategories() {
-  const body = categoryModalEl.querySelector('#category-modal-body');
+  const body = categoryPanelEl.querySelector('#category-modal-body');
   if (categoryManagerCategories.length === 0) {
     body.innerHTML = '<div class="tag-empty">まだカテゴリがありません。上の入力欄から追加できます。</div>';
     return;
@@ -178,6 +210,8 @@ function renderCategories() {
   if (categoryEditingId) {
     const input = body.querySelector('.tag-edit-name');
     if (input) input.focus();
+    const field = body.querySelector('.tag-edit-row .tag-color-field');
+    if (field) syncCategorySwatches(field);
   }
 }
 
@@ -188,12 +222,11 @@ function renderCategoryEditRow(category) {
         <input type="text" class="tag-input tag-edit-name" value="${escapeHtml(category.name)}" maxlength="80" aria-label="カテゴリ名">
         <button type="button" class="tag-action-btn tag-primary" data-action="save">保存</button>
         <button type="button" class="tag-action-btn" data-action="cancel-edit">キャンセル</button>
-        <div class="tag-color-field">
+        <div class="tag-color-field" data-nocolor="${category.color ? '0' : '1'}">
           <div class="tag-swatches" role="group" aria-label="色見本">${categoryLogic.buildSwatchesHtml(category.color)}</div>
           <label class="tag-custom-color" title="見本にない色を選ぶ">その他の色
             <input type="color" class="tag-color-input tag-edit-color" value="${escapeHtml(category.color || '#4a90d9')}" aria-label="その他の色">
           </label>
-          <label class="tag-nocolor"><input type="checkbox" class="tag-edit-nocolor"${category.color ? '' : ' checked'}> 色なし</label>
         </div>
       </div>
       <div class="tag-row-error" role="alert" hidden></div>
@@ -318,7 +351,7 @@ async function onCategoryBodyClick(e) {
 
 async function saveCategoryEdit(category, rowEl) {
   const name = rowEl.querySelector('.tag-edit-name').value;
-  const noColor = rowEl.querySelector('.tag-edit-nocolor').checked;
+  const noColor = rowEl.querySelector('.tag-color-field').dataset.nocolor === '1';
   const color = noColor ? null : rowEl.querySelector('.tag-edit-color').value;
   const clash = categoryLogic.findExactCategory(categoryManagerCategories, name, category.id);
   if (clash) { showCategoryRowError(rowEl, `同じ名前のカテゴリが既にあります: ${clash.name}`); return; }
@@ -357,15 +390,15 @@ function refreshBoardAfterCategoryChange() {
 
 // --- 作成 ---
 function setCategoryNote(html, kind) {
-  const note = categoryModalEl.querySelector('#category-create-note');
+  const note = categoryPanelEl.querySelector('#category-create-note');
   note.className = `tag-note tag-note-${kind}`;
   note.innerHTML = html;
   note.hidden = false;
 }
 
 function clearCategoryNote() {
-  if (!categoryModalEl) return;
-  const note = categoryModalEl.querySelector('#category-create-note');
+  if (!categoryPanelEl) return;
+  const note = categoryPanelEl.querySelector('#category-create-note');
   note.hidden = true;
   note.innerHTML = '';
 }
@@ -374,7 +407,7 @@ function clearCategoryNote() {
 function scheduleCategorySimilarHint() {
   clearTimeout(categorySimilarTimer);
   const seq = ++categoryHintSeq;
-  const name = categoryModalEl.querySelector('#category-create-name').value;
+  const name = categoryPanelEl.querySelector('#category-create-name').value;
   if (!categoryLogic.cleanCategoryName(name)) { clearCategoryNote(); return; }
   categorySimilarTimer = setTimeout(async () => {
     if (seq !== categoryHintSeq) return;
@@ -396,9 +429,9 @@ function scheduleCategorySimilarHint() {
 async function submitCategoryCreate(confirmSimilar) {
   clearTimeout(categorySimilarTimer);
   categoryHintSeq += 1; // 送信後に遅れて届くヒントが、確認ボタン付きの警告を消さないようにする
-  const nameEl = categoryModalEl.querySelector('#category-create-name');
-  const noColor = categoryModalEl.querySelector('#category-create-nocolor').checked;
-  const color = noColor ? null : categoryModalEl.querySelector('#category-create-color').value;
+  const nameEl = categoryPanelEl.querySelector('#category-create-name');
+  const noColor = categoryPanelEl.querySelector('#category-create-form .tag-color-field').dataset.nocolor === '1';
+  const color = noColor ? null : categoryPanelEl.querySelector('#category-create-color').value;
   const name = nameEl.value;
   if (!categoryLogic.cleanCategoryName(name)) { setCategoryNote('カテゴリ名を入力してください', 'error'); return; }
   const res = await categoryPost('/api/create-category', { name, color, confirmSimilar });
@@ -504,6 +537,11 @@ async function openCategoryPicker(ctx) {
   categoryPickerEl = el;
   categoryPickerAnchor = ctx.anchor;
   positionTagPicker(el, ctx.anchor);
+  const currentAnchor = () => {
+    if (!ctx.anchor.isConnected && ctx.reanchor) ctx.anchor = ctx.reanchor() || ctx.anchor;
+    if (categoryPickerEl === el) categoryPickerAnchor = ctx.anchor;
+    return ctx.anchor;
+  };
 
   const listEl = el.querySelector('.tag-picker-list');
   const searchEl = el.querySelector('.tag-picker-search');
@@ -520,7 +558,7 @@ async function openCategoryPicker(ctx) {
     listEl.innerHTML = rows.length > (query ? 0 : 1)
       ? rows.join('')
       : `<div class="tag-picker-empty">${categories.length === 0 ? 'カテゴリがありません。「カテゴリ管理を開く」から作成できます。' : '一致するカテゴリがありません。'}</div>`;
-    positionTagPicker(el, ctx.anchor);
+    positionTagPicker(el, currentAnchor());
   };
   searchEl.addEventListener('input', renderList);
   listEl.addEventListener('change', async (e) => {
@@ -537,7 +575,12 @@ async function openCategoryPicker(ctx) {
   });
   el.querySelector('.tag-picker-manage').addEventListener('click', () => {
     closeCategoryPicker();
-    categoryPickerReturnCtx = { onReturn: () => openCategoryPicker({ ...ctx, anchor: (ctx.reanchor && ctx.reanchor()) || ctx.anchor, currentKey }) };
+    categoryPickerReturnCtx = {
+      onReturn: () => {
+        const anchor = currentAnchor();
+        if (anchor.isConnected) openCategoryPicker({ ...ctx, anchor, currentKey });
+      },
+    };
     openCategoryModal();
   });
   searchEl.focus();
@@ -595,6 +638,7 @@ document.addEventListener('click', (e) => {
   if (!item) return;
   openCategoryPicker({
     anchor: btn,
+    reanchor: () => document.querySelector(`.detail-category-row[data-task-id="${taskId}"] .detail-category-change-btn`),
     currentKey: categoryLogic.commonCategoryKey([item]),
     onSelect: async (name) => {
       const ok = await updateTaskCategoryApi(taskId, name);
