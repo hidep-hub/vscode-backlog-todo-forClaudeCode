@@ -60,6 +60,7 @@
    */
   function buildCardHtml(ws, ctx = {}) {
     const esc = ctx.escapeHtml || defaultEscape;
+    const runningAvatar = ctx.runningAvatar || (() => ''); // BT-564
     const agentMeta = ctx.agentMeta || ((id) => ({ label: id || 'User', icon: 'icons/person.svg' }));
     const categoryBadge = ctx.categoryBadge || ((name) => `<span class="tag-chip">${esc(name)}</span>`);
     const now = ctx.now || Date.now();
@@ -75,8 +76,7 @@
       running.map(r => {
         const meta = agentMeta(r.agentId || 'user');
         return `<li class="home-running-item" title="${esc(r.id)} ${esc(r.title)}（${esc(meta.label)}）">`
-          + `<span class="running-spinner"></span>`
-          + `<img class="home-running-agent${meta.custom ? ' avatar-custom' : ''}" src="${esc(meta.icon)}" alt="${esc(meta.label)}">`
+          + runningAvatar(r.agentId || 'user')
           + `<span class="home-running-id">${esc(r.id)}</span><span class="home-running-title">${esc(r.title)}</span></li>`;
       }).join('')
     }${hiddenRunning > 0 ? `<li class="home-running-more">他 ${hiddenRunning} 件が実行中</li>` : ''}</ul>`;
@@ -193,6 +193,7 @@
     const categoryBadge = ctx.categoryBadge || ((name) => `<span class="tag-chip">${esc(name)}</span>`);
     const now = ctx.now || Date.now();
     const current = normalizeSort(sort);
+    const runningAvatar = ctx.runningAvatar || (() => ''); // BT-564
 
     const headHtml = LIST_COLUMNS.map(({ key, label, type }) => {
       const active = current.key === key;
@@ -211,7 +212,7 @@
         .map(c => `<span class="home-cat">${categoryBadge(c.name, c.color, { small: true })}<span class="home-cat-count">${c.count}</span></span>`).join('');
       const runningTitle = (ws.running || []).map(r => `${r.id} ${r.title}`).join('\n');
       const running = ws.runningTotal
-        ? `<span class="home-list-running" title="${esc(runningTitle)}"><span class="running-spinner"></span>${esc(ws.runningTotal)}</span>`
+        ? `<span class="home-list-running" title="${esc(runningTitle)}">${runningAvatar(((ws.running || [])[0] || {}).agentId || 'user')}${esc(ws.runningTotal)}</span>`
         : '';
       return `<tr class="home-row" data-project="${esc(ws.name)}" tabindex="0" title="${esc(ws.summary || `${ws.name} のボードを開く`)}">`
         + `<td class="home-col-pin"><button type="button" class="home-card-pin${ws.pinned ? ' is-pinned' : ''}" data-pin-file="${esc(ws.file)}" aria-pressed="${ws.pinned ? 'true' : 'false'}" title="${ws.pinned ? 'ピン留めを外す' : 'ピン留めする'}"><span class="material-icon icon-keep"></span></button></td>`

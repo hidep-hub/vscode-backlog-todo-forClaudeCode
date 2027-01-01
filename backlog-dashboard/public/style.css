@@ -683,19 +683,6 @@ body {
   flex-shrink: 0;
 }
 
-.running-agent-icon.spinning {
-  animation: spin 1.5s linear infinite;
-}
-
-.running-agent-icon.floating {
-  animation: kiro-run-float 1.8s ease-in-out infinite;
-}
-
-@keyframes kiro-run-float {
-  0%, 100% { transform: translateY(0) rotate(-4deg); }
-  50% { transform: translateY(-3px) rotate(4deg); }
-}
-
 /* Agent identities: Codex's denser mark needs a little more optical size. */
 .running-agent[data-agent="codex"] .running-agent-icon {
   width: 30px;
@@ -773,10 +760,6 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-}
-
-.running-chip .running-spinner {
-  flex-shrink: 0;
 }
 
 .status {
@@ -953,12 +936,6 @@ body {
   border: 1px solid var(--border);
   font-size: 0.65rem;
   color: var(--text-muted);
-  flex-shrink: 0;
-}
-.board-lane-running-icon {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
   flex-shrink: 0;
 }
 .board-lane-running-id {
@@ -10184,16 +10161,6 @@ body.is-home #board-lane-mode-btn {
   font-size: 0.78rem;
 }
 
-.home-running-agent {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  padding: 2px;
-  object-fit: contain;
-  border-radius: 50%;
-  background: var(--brand); /* アクターのアイコンは濃い背景向けの白系のため、明るいテーマでも見えるよう濃い丸を敷く */
-}
-
 .home-running-id {
   flex: 0 0 auto;
   font-weight: 600;
@@ -11110,11 +11077,7 @@ img.avatar-custom { border-radius: 50%; object-fit: cover !important; filter: no
 .avatar-samples { display: grid; gap: 4px; }
 .avatar-samples-mini { grid-template-columns: 1fr 1fr; }
 .avatar-sample { position: relative; display: flex; flex-direction: column; overflow: hidden; min-height: 48px; padding: 5px 8px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--text); font-size: .7rem; }
-.avatar-sample > span:not(.card-avatar-icon) { position: relative; z-index: 1; }
 .avatar-sample-id { color: var(--text-muted); font-size: .62rem; }
-.avatar-sample .card-avatar-bg { right: 8px; width: 40px; height: 40px; }
-.avatar-samples-mini .avatar-sample { min-height: 100px; }
-.avatar-samples-mini .card-avatar-bg { right: 2px; }
 .avatar-samples-list .avatar-sample { flex-direction: row; align-items: center; gap: 6px; min-height: 28px; padding-right: 30px; white-space: nowrap; }
 .avatar-samples-list .card-avatar-icon { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); }
 #settings-tab-avatar.is-editing > :is(.avatar-display, .avatar-list) { display: none; }
@@ -11129,14 +11092,6 @@ img.avatar-custom { border-radius: 50%; object-fit: cover !important; filter: no
 .avatar-status { min-height: 1.2em; margin-top: 8px; color: var(--text-muted); font-size: .75rem; }
 
 /* --- BT-549: ボードの担当アバター・コメント行・子タスクのホバー一覧 --- */
-.card.has-avatar-bg { position: relative; }
-/* 背景画像は文字の後ろに置く(右上・右下の操作ボタン類は元の配置のまま) */
-.card.has-avatar-bg > :is(.card-id, .card-title, .card-meta, .card-comment) { position: relative; z-index: 1; }
-.column-mini .card-avatar-bg { right: 4px; }
-.card-avatar-bg { position: absolute; z-index: 0; right: 30px; top: 50%; transform: translateY(-50%); width: 72px; height: 72px; max-width: 60%; max-height: 80%; object-fit: contain; opacity: .09; pointer-events: none; }
-img.card-avatar-bg.avatar-custom { aspect-ratio: 1; height: auto; opacity: .11; }
-.card-avatar-bg[src="claude-icon.png"] { filter: brightness(0) saturate(100%) invert(62%) sepia(89%) saturate(1540%) hue-rotate(341deg); }
-.card-avatar-bg[src="codex-icon.svg"] { filter: brightness(0) saturate(100%) invert(55%) sepia(80%) saturate(900%) hue-rotate(165deg); }
 
 .card-avatar-icon { flex: 0 0 auto; display: inline-flex; margin-left: auto; }
 .card-avatar-icon .comment-avatar { width: 18px; height: 18px; }
@@ -11153,3 +11108,25 @@ img.card-avatar-bg.avatar-custom { aspect-ratio: 1; height: auto; opacity: .11; 
 
 .child-hover-tip { position: fixed; z-index: 2000; width: 320px; max-width: calc(100vw - 16px); padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, .22); pointer-events: none; }
 .child-hover-tip .task-quick-tip-tree { margin: 0; border: 0; padding: 0; }
+
+/* --- BT-564: 実行中は担当アバター＋枠の光が回る(画像は動かさない) --- */
+.running-avatar { position: relative; display: inline-flex; flex: 0 0 auto; margin: 0 6px 0 3px; vertical-align: middle; }
+.running-avatar .comment-avatar { width: 14px; height: 14px; }
+.running-avatar .material-icon { width: 10px; height: 10px; }
+.running-avatar::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(transparent 0 25%, var(--running-color, var(--accent)));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  animation: spin 1s linear infinite; }
+.card-avatar-icon.running-avatar { margin: 0 0 0 auto; }
+.card-avatar-icon.running-avatar .comment-avatar { width: 16px; height: 16px; }
+
+/* BT-564: 実行中でない時の担当アバター。位置と大きさは実行中の枠(.running-avatar)に揃える */
+.card-id-avatar { display: inline-flex; flex: 0 0 auto; margin: 0 6px 0 3px; vertical-align: middle; }
+.card-id-avatar .comment-avatar { width: 14px; height: 14px; }
+.card-id-avatar .material-icon { width: 10px; height: 10px; }
+.avatar-sample-id { display: flex; align-items: center; }
+
+/* BT-564: フッター・レーン見出し・ホームも、ボードと同じ実行中の表示にする */
+.running-chip .running-avatar, .board-lane-running-chip .running-avatar, .home-running-item .running-avatar { margin-right: 2px; }
+.home-list-running .running-avatar { margin-right: 4px; }

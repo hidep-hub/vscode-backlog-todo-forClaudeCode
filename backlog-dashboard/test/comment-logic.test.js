@@ -202,7 +202,7 @@ test('画面の配線: スクリプトの読み込み順、カード・TIP・詳
   has(app, 'return avatarLogic.agentMeta(agentId);');
   assert.equal(require('../public/avatar-logic').agentMeta('kiro-crew').icon, 'kiro-crew-icon.png');
   has(app, "const agents = ['codex', 'claude-code', 'kiro', 'kiro-crew'];");
-  has(app, "agentId === 'kiro' || agentId === 'kiro-crew'");
+  has(app, '${runningAvatarHtml(item)}'); // BT-564: 実行中は担当アバター＋回る枠(アイコンは回さない)
   assert.ok(fs.existsSync(path.join(publicDir, 'kiro-crew-icon.png')));
   assert.match(css, /\.running-agent\[data-agent="kiro-crew"\] \.running-agent-icon\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;[^}]*border-radius:\s*50%/, 'Kiro Crewも既存アクターと同じ丸いサイズ');
   has(css, '.comment-avatar-kiro-crew');
