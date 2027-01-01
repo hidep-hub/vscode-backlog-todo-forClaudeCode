@@ -3534,6 +3534,7 @@ function homeRenderContext() {
   return {
     escapeHtml,
     agentMeta: runningAgentMeta,
+    runningAvatar: (agentId) => runningAvatarHtml({ agentId }), // BT-564
     categoryBadge: (name, color, opts) => categoryLogic.buildCategoryBadgeHtml(name, color, opts),
     now: Date.now(),
   };
@@ -4606,23 +4607,19 @@ function renderRunningStrip(data) {
     .map(({ item }) => item.agentId || 'user');
   const orderedAgents = runningAgentOrder.orderAgentsByActivity(agents, activeAgentIds);
   const indexByTaskId = new Map(running.map((entry, index) => [entry.item.id, index]));
+  // BT-564: 実行中のAIは、チップの中の「担当アバター＋回る枠」で示す。大きいアイコンは待機中だけ出す
   el.innerHTML = orderedAgents.map(agentId => {
     const meta = runningAgentMeta(agentId);
     const tasks = running.filter(({ item }) => (item.agentId || 'user') === agentId);
-    const isActiveAgent = tasks.length > 0 && agentId !== 'user';
-    // BT-548: 差し替えた画像(写真・キャラ)は回すと見づらいため、ふわふわにする
-    const iconAnimation = isActiveAgent
-      ? (meta.custom || agentId === 'kiro' || agentId === 'kiro-crew' ? ' floating' : ' spinning')
-      : '';
     const chips = tasks.map(({ item }) => `
       <button type="button" class="running-chip" data-idx="${indexByTaskId.get(item.id)}" title="${escapeHtml(item.title)}">
-        <span class="running-spinner"></span>
+        ${runningAvatarHtml(item)}
         <span class="running-chip-id">${escapeHtml(item.id)}</span>
         <span class="running-chip-title">${escapeHtml(item.title)}</span>
       </button>
     `).join('');
     return `<section class="running-agent${tasks.length ? ' is-running' : ''}" data-agent="${escapeHtml(agentId)}" style="--running-count:${Math.max(tasks.length, 1)}" aria-label="${escapeHtml(meta.label)}: ${tasks.length} running tasks">
-      <img class="running-agent-icon${iconAnimation}${meta.custom ? ' avatar-custom' : ''}" src="${meta.icon}" alt="${escapeHtml(meta.label)}" title="${escapeHtml(meta.label)}">
+      ${tasks.length ? '' : `<img class="running-agent-icon${meta.custom ? ' avatar-custom' : ''}" src="${meta.icon}" alt="${escapeHtml(meta.label)}" title="${escapeHtml(meta.label)}">`}
       <div class="running-agent-chips">${chips}</div>
     </section>`;
   }).join('');
@@ -4983,7 +4980,7 @@ function renderBoard(data) {
         : item.origin === 'user' ? '<span class="origin-mark" title="User"><span class="material-icon icon-person"></span></span>' : '';
 
       // 実行中スピナー
-      const spinnerHtml = item.running ? '<span class="running-spinner"></span>' : '';
+      const spinnerHtml = item.running ? runningAvatarHtml(item) : ''; // BT-564
 
       // Epicハブアイコン（子タスクを束ねる親タスクの目印）
       // BT-450: 通常カードはタイトル先頭のチップで目立たせ、窮屈な完了列(compact)だけ従来どおりID行の小アイコン
@@ -5054,6 +5051,7 @@ function renderBoard(data) {
 
       // BT-549: 担当アバター。リストのEPIC行には出さない(子の行に出る)
       if (!isCompact && !(isListView && isEpic)) addCardAvatar(card, item, isListView ? 'list' : isMiniView ? 'mini' : 'card');
+      if (isListView) moveRunningToAvatarIcon(card, item);
       if (!isCompact && !isListView && isEpic) attachChildHoverTip(card, item);
 
       // BT-516: リスト表示のEPICは、配下の子を全件、枠の中にインデントして並べる
@@ -5167,7 +5165,7 @@ function renderBoard(data) {
       const runningHtml = laneRunning.length > 0
         ? `<span class="board-lane-running">${laneRunning.map(({ item }) => {
             const meta = runningAgentMeta(item.agentId || 'user');
-            return `<span class="board-lane-running-chip" title="${escapeHtml(meta.label)}: ${escapeHtml(item.title)}"><span class="running-spinner"></span><img class="board-lane-running-icon${meta.custom ? ' avatar-custom' : ''}" src="${meta.icon}" alt="${escapeHtml(meta.label)}"><span class="board-lane-running-id">${escapeHtml(item.id)}</span></span>`;
+            return `<span class="board-lane-running-chip" title="${escapeHtml(meta.label)}: ${escapeHtml(item.title)}">${runningAvatarHtml(item)}<span class="board-lane-running-id">${escapeHtml(item.id)}</span></span>`;
           }).join('')}</span>`
         : '';
 
@@ -10613,7 +10611,7 @@ function attachListChildren(card, epic, colMatch) {
     card.appendChild(buildListChildrenEl(epic, open, colMatch));
   } else if (open.some((child) => child.running) && !epic.running) {
     // 畳んでいても、実行中の子があることは分かるようにする
-    toggle.insertAdjacentHTML('afterend', '<span class="running-spinner" title="実行中の子タスクあり"></span>');
+    toggle.insertAdjacentHTML('afterend', runningAvatarHtml(epic));
   }
 }
 
@@ -10622,19 +10620,39 @@ function cardAvatarOptions() {
   return avatarLogic.cardAvatarOptions(loadSettings());
 }
 
-// BT-549: カード・ミニカードは右側の薄い背景、リストは右端の丸アイコン。viewは'card'|'mini'|'list'
+// BT-549/BT-564: カード・ミニカードはIDの左の小さいアイコン(実行中の枠と同じ位置)、リストは右端。
+// viewは'card'|'mini'|'list'
 function addCardAvatar(el, item, view) {
   const options = cardAvatarOptions();
   const agentId = avatarLogic.cardAvatarAgent(item, { show: options[view], hideOwn: options.hideOwn });
   if (!agentId) return;
+  const avatar = commentLogic.buildCommentAuthorHtml(agentId);
   if (view === 'list') {
     el.classList.add('has-avatar-icon');
-    el.insertAdjacentHTML('beforeend', `<span class="card-avatar-icon">${commentLogic.buildCommentAuthorHtml(agentId)}</span>`);
+    el.insertAdjacentHTML('beforeend', `<span class="card-avatar-icon">${avatar}</span>`);
     return;
   }
-  const meta = avatarLogic.agentMeta(agentId);
-  el.classList.add('has-avatar-bg');
-  el.insertAdjacentHTML('afterbegin', `<img class="card-avatar-bg${meta.custom ? ' avatar-custom' : ''}" src="${escapeHtml(meta.icon)}" alt="" aria-hidden="true">`);
+  if (el.querySelector('.running-avatar')) return; // 実行中は、同じ位置に枠付きで出ている
+  const host = el.querySelector(':scope > .card-id, :scope > .avatar-sample-id') || el.querySelector(':scope > .card-title') || el;
+  host.insertAdjacentHTML('afterbegin', `<span class="card-id-avatar">${avatar}</span>`);
+}
+
+// BT-564: ボードの実行中の目印。担当アバターは動かさず、枠の光だけを回す。表示設定に関係なく出す
+function runningAgentOf(item) {
+  return avatarLogic.runningInfo(item)?.agentId || item.agentId || 'user';
+}
+
+function runningAvatarHtml(item) {
+  return `<span class="running-avatar">${commentLogic.buildCommentAuthorHtml(runningAgentOf(item))}</span>`;
+}
+
+// リストで右端に担当アバターがある行は、そこに枠を付けて、左の目印はなくす
+function moveRunningToAvatarIcon(el, item) {
+  const icon = el.querySelector(':scope > .card-avatar-icon');
+  if (!item.running || !icon) return;
+  el.querySelector('.running-avatar')?.remove();
+  icon.classList.add('running-avatar');
+  icon.innerHTML = commentLogic.buildCommentAuthorHtml(runningAgentOf(item));
 }
 
 // BT-549: EPICアイコン・子タスク数バッジのマウスオーバーで子タスクの一覧を出す(boardが持つ情報だけで作る)
@@ -10689,8 +10707,9 @@ function buildListChildrenEl(epic, children, colMatch) {
     row.className = 'list-child' + (sameStatus ? '' : ' is-other-status') + (child.running ? ' is-running' : '');
     row.dataset.taskId = child.id;
     row.title = `${child.id} ${child.title}（${child.status || child.statusCode}）`;
-    row.innerHTML = `<span class="list-child-id">${child.running ? '<span class="running-spinner"></span>' : ''}${escapeHtml(child.id)}</span><span class="list-child-title">${escapeHtml(child.title)}</span>${buildListChildMarksHtml(child)}`;
+    row.innerHTML = `<span class="list-child-id">${child.running ? runningAvatarHtml(child) : ''}${escapeHtml(child.id)}</span><span class="list-child-title">${escapeHtml(child.title)}</span>${buildListChildMarksHtml(child)}`;
     addCardAvatar(row, child, 'list'); // BT-549
+    moveRunningToAvatarIcon(row, child);
     row.addEventListener('click', (ev) => {
       if (selectionMode) return; // 選択モード中はEPICカードの選択として扱う(バブリングさせる)
       ev.stopPropagation();

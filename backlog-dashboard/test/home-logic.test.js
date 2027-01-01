@@ -41,6 +41,7 @@ test('buildCardHtml: 名前・prefix・概要・パス・件数・実行中・�
   }), {
     now: Date.parse('2026-12-19T12:00:00Z'),
     agentMeta: (id) => ({ label: id === 'claude-code' ? 'Claude Code' : id, icon: 'claude-icon.png' }),
+    runningAvatar: (id) => `<span class="running-avatar" data-agent="${id}"></span>`,
     categoryBadge: (name, color) => `<span class="cat" data-color="${color}">${name}</span>`,
   });
   assert.match(html, /data-project="Al&lt;pha&gt;"/);
@@ -52,7 +53,7 @@ test('buildCardHtml: 名前・prefix・概要・パス・件数・実行中・�
   assert.match(html, /home-count-ready is-zero/, '0件は薄く');
   assert.match(html, /AL-001/);
   assert.match(html, /タスク&lt;1&gt;/);
-  assert.match(html, /alt="Claude Code"/, '実行中のアクター');
+  assert.match(html, /class="running-avatar" data-agent="claude-code"/, '実行中のアクター');
   assert.match(html, /他 6 件が実行中/, '表示分を除いた件数');
   assert.match(html, /data-color="#3366cc">機能追加<\/span><span class="home-cat-count">4</);
   assert.match(html, /最終更新 1時間前/);
